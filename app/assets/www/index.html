@@ -143,8 +143,17 @@
 <section id="view-settings" class="view">
   <div class="hero"><div class="stars">✦ ✧ ✦</div><div class="shield">❁</div>
     <h1>الإعدادات</h1><div class="sub">سمات الواجهة وحجم الخط</div></div>
-  <h2 class="sec"><span class="orn">✦</span> سمة الواجهة والكتب</h2>
+  <h2 class="sec"><span class="orn">✦</span> سمة التطبيق</h2>
+  <p class="note">المكتبة والتبويبات والإعدادات — لا تغيّر صفحة القراءة.</p>
   <div class="themes" id="themePick">
+    <div class="theme th-desert" data-theme="desert">الصحراوي</div>
+    <div class="theme th-heritage" data-theme="heritage">التراثي</div>
+    <div class="theme th-night" data-theme="night">الليلي</div>
+    <div class="theme th-modern" data-theme="modern">العصري</div>
+  </div>
+  <h2 class="sec"><span class="orn">✦</span> سمة صفحة القراءة</h2>
+  <p class="note">صفحة الكتاب فقط — وزرا «ليلي» و«أبيض وأسود» في شريط القراءة يبدّلانها دون مساس بالتطبيق.</p>
+  <div class="themes" id="readThemePick">
     <div class="theme th-desert" data-theme="desert">الصحراوي</div>
     <div class="theme th-heritage" data-theme="heritage">التراثي</div>
     <div class="theme th-night" data-theme="night">الليلي</div>
@@ -189,11 +198,8 @@
     <button id="pdfOcrBtn">تحويله كتابًا منضّدًا</button>
   </div>
   <div id="pdfStage"><img id="pdfImg" alt="صفحة الكتاب"></div>
-  <div class="pdfpager" id="pdfPager">
-    <button class="btn alt small" id="pdfPrev">‹ السابق</button>
-    <span id="pdfCounter"></span>
-    <button class="btn alt small" id="pdfNext">التالي ›</button>
-  </div>
+  <div id="pdfBadge"></div>
+  <div id="pdfHint">مرّر يمينًا للصفحة التالية، ويسارًا للسابقة</div>
 </section>
 
 <div class="scrim" id="scrim"></div>

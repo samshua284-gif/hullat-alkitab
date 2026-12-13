@@ -41,8 +41,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // كامل الشاشة في CSS
   ok(/#view-pdf\{position:fixed;inset:0/.test(css), 'قارئ PDF كامل الشاشة (fixed inset 0)');
   ok(/#pdfImg\{width:100%;height:100%;object-fit:contain/.test(css), 'الصفحة تملأ العرض والارتفاع');
-  ok(/#view-pdf\.immersive \.rbar/.test(css) && /#view-pdf\.immersive \.pdfpager/.test(css),
-     'النقر يخفي الشريطين العلوي والسفلي');
+  ok(/#view-pdf\.immersive \.rbar/.test(css), 'النقر يخفي الشريط العلوي');
 
   // تنظيف هراء OCR من لقطة Hilal
   const garbage = 'هه 3335: مه اترتا خذدذدذد1د1د2_2021_ذ_1111111 1\n111111 أ م\n' +
@@ -63,7 +62,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // ليلي وأبيض وأسود على صورة الصفحة
   d.getElementById('pdfNight').click();
   ok(d.getElementById('pdfImg').classList.contains('night'), 'ليلي يعكس ألوان الصفحة');
-  ok(settings().theme === 'night', 'الليلي حُفظ في الإعدادات');
+  ok(settings().readTheme === 'night' && settings().theme === 'desert', 'الليلي حُفظ لصفحة القراءة فقط');
   ok(d.getElementById('pdfNight').textContent.includes('نهاري'), 'الزر صار نهاري');
   d.getElementById('pdfBW').click();
   ok(d.getElementById('pdfImg').classList.contains('bw'), 'أبيض وأسود على الصفحة');
@@ -73,16 +72,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(!d.getElementById('pdfImg').classList.contains('night') &&
      !d.getElementById('pdfImg').classList.contains('bw'), 'الرجوع للأصلي النهاري');
 
-  // علامة عند الصفحة والقفز إليها
-  d.getElementById('pdfNext').click(); await sleep(30);
+  // علامة عند الصفحة والقفز إليها (التقليب بالتمرير يمينًا)
+  const swipeR = () => {
+    const st = d.getElementById('pdfStage');
+    const a = new w.Event('touchstart'); a.touches = [{ clientX: 100, clientY: 300 }]; a.timeStamp = 1000;
+    const b = new w.Event('touchend'); b.changedTouches = [{ clientX: 230, clientY: 300 }]; b.touches = []; b.timeStamp = 1150;
+    st.dispatchEvent(a); st.dispatchEvent(b);
+  };
+  const swipeL = () => {
+    const st = d.getElementById('pdfStage');
+    const a = new w.Event('touchstart'); a.touches = [{ clientX: 230, clientY: 300 }]; a.timeStamp = 1000;
+    const b = new w.Event('touchend'); b.changedTouches = [{ clientX: 100, clientY: 300 }]; b.touches = []; b.timeStamp = 1150;
+    st.dispatchEvent(a); st.dispatchEvent(b);
+  };
+  swipeR(); await sleep(30);
   d.getElementById('pdfMark').click(); await sleep(20);
   d.querySelector('#sheet [data-act="add"]').click(); await sleep(20);
   const marks = JSON.parse(mem['hullat.bookmarks'] || '[]');
   ok(marks.length === 1 && marks[0].page === 1, 'علامة حُفظت عند الصفحة الثانية');
-  d.getElementById('pdfPrev').click(); await sleep(30);
+  swipeL(); await sleep(30);
   d.getElementById('pdfMark').click(); await sleep(20);
   d.querySelector('#sheet [data-mark="0"]').click(); await sleep(30);
-  ok(d.getElementById('pdfCounter').textContent.includes('٢'), 'القفز للعلامة يعيد للصفحة الثانية');
+  ok(d.getElementById('pdfBadge').textContent.includes('٢'), 'القفز للعلامة يعيد للصفحة الثانية');
 
   // تصدير/مشاركة ملف PDF
   d.getElementById('pdfExport').click(); await sleep(30);

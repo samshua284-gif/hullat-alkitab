@@ -62,14 +62,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   ok(d.body.className === 'theme-desert', 'البدء بالصحراوي');
   d.getElementById('rNight').click();
-  ok(d.body.className === 'theme-night', 'زر ليلي بدّل السمة فورًا');
-  ok(JSON.parse(mem['hullat.settings']).theme === 'night', 'الليلي حُفظ في الإعدادات');
+  ok(d.body.className === 'theme-desert', 'زر ليلي لم يغيّر سمة التطبيق (1.6)');
+  ok(JSON.parse(mem['hullat.settings']).readTheme === 'night' &&
+     JSON.parse(mem['hullat.settings']).theme === 'desert', 'ليلي القراءة حُفظ منفصلًا عن سمة التطبيق');
   ok(/#bookBody\{background:#10131c !important;color:#e8e4d8 !important/.test(body.querySelector('style').textContent),
     'خلفية الكتاب داكنة ونصه فاتح في الليلي');
   ok(d.getElementById('rNight').classList.contains('on'), 'زر ليلي مفعّل بصريًا');
   d.getElementById('rNight').click();
-  ok(d.body.className === 'theme-desert', 'النقرة الثانية أعادت السمة السابقة');
-  ok(JSON.parse(mem['hullat.settings']).theme === 'desert', 'العودة حُفظت');
+  ok(d.body.className === 'theme-desert', 'النقرة الثانية أعادت قراءة نهارية');
+  ok(JSON.parse(mem['hullat.settings']).readTheme === 'desert', 'العودة حُفظت في سمة القراءة');
 
   // الأبيض والأسود مقابل الأصلي
   ok(!!d.getElementById('rBW'), 'زر أبيض وأسود بجانب ليلي');

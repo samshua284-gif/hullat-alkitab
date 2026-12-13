@@ -48,20 +48,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await sleep(60);
   ok(books().length === 1 && books()[0].kind === 'pdf' && books()[0].pages === 3, 'PDF أُضيف للمكتبة ببياناته');
   ok(d.getElementById('view-pdf').classList.contains('on'), 'قارئ PDF فُتح بعد الاستيراد');
-  ok(d.getElementById('pdfCounter').textContent.includes('١') &&
-     d.getElementById('pdfCounter').textContent.includes('٣'), 'عدّاد الصفحات: ' + d.getElementById('pdfCounter').textContent);
+  ok(d.getElementById('pdfBadge').textContent.includes('١') &&
+     d.getElementById('pdfBadge').textContent.includes('٣'), 'عدّاد الصفحات: ' + d.getElementById('pdfBadge').textContent);
   ok(d.getElementById('pdfImg').src.startsWith('data:image/jpeg'), 'صورة الصفحة معروضة');
 
-  // تنقل وحفظ موضع
-  d.getElementById('pdfNext').click();
+  // تنقل بالتمرير وحفظ موضع
+  const swipePdf = dx => {
+    const st = d.getElementById('pdfStage');
+    const a = new w.Event('touchstart'); a.touches = [{ clientX: 200, clientY: 300 }]; a.timeStamp = 1000;
+    const b = new w.Event('touchend'); b.changedTouches = [{ clientX: 200 + dx, clientY: 300 }]; b.touches = []; b.timeStamp = 1150;
+    st.dispatchEvent(a); st.dispatchEvent(b);
+  };
+  swipePdf(130);
   await sleep(30);
-  ok(d.getElementById('pdfCounter').textContent.includes('٢'), 'التالي ينقل للصفحة الثانية');
+  ok(d.getElementById('pdfBadge').textContent.includes('٢'), 'تمرير يمينًا ينقل للصفحة الثانية');
   let prog = JSON.parse(mem['hullat.progress']);
   ok(prog['pdfTest1'] && prog['pdfTest1'].page === 1, 'موضع الصفحة حُفظ');
-  d.getElementById('pdfPrev').click();
+  swipePdf(-130);
   await sleep(30);
-  ok(d.getElementById('pdfCounter').textContent.includes('١'), 'السابق يرجع للأولى');
-  d.getElementById('pdfNext').click(); await sleep(30);
+  ok(d.getElementById('pdfBadge').textContent.includes('١'), 'تمرير يسارًا يرجع للأولى');
+  swipePdf(130); await sleep(30);
   d.getElementById('pdfBack').click();
   ok(d.getElementById('view-home').classList.contains('on'), 'رجوع للمكتبة');
   ok(d.querySelectorAll('#libGrid .book').length === 3, 'المكتبة تعرض المستورد مع المضمّنين');
@@ -72,7 +78,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   d.querySelectorAll('#libGrid .book').forEach(c => { if (c.querySelector('.cpdf')) pdfCard0 = c; });
   pdfCard0.click();
   await sleep(40);
-  ok(d.getElementById('pdfCounter').textContent.includes('٢'), 'الاستئناف من الصفحة المحفوظة');
+  ok(d.getElementById('pdfBadge').textContent.includes('٢'), 'الاستئناف من الصفحة المحفوظة');
 
   // تحويل OCR إلى كتاب منضّد
   d.getElementById('pdfOcrBtn').click();
@@ -107,7 +113,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // حذف بتأكيد من زر الخيارات على البطاقة
   const menuBtns = d.querySelectorAll('#libGrid .menubtn');
-  ok(menuBtns.length === 4, 'زر خيارات ظاهر على كل كتاب مستورد');
+  ok(menuBtns.length === 6, 'زر خيارات ⋮ ظاهر على كل كتاب (المضمّنين والمستوردة)');
   // بطاقة PDF هي الأخيرة بين المستوردة (ترتيب الإضافة الأحدث أولًا)
   let pdfCard = null;
   d.querySelectorAll('#libGrid .book').forEach(c => { if (c.querySelector('.cpdf')) pdfCard = c; });

@@ -44,7 +44,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // علامة
   d.getElementById('rMark').click();
-  ok(JSON.parse(mem['hullat.bookmarks']).length === 1, 'علامة حُفظت');
+  d.querySelector('#sheet [data-act="add"]').click();
+  ok(JSON.parse(mem['hullat.bookmarks']).length === 1, 'علامة حُفظت من قائمة العلامات');
+  d.getElementById('scrim').click();
 
   // بحث داخل الكتاب
   d.getElementById('rSearchBtn').click();
