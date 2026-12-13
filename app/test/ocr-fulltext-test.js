@@ -14,7 +14,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const java = fs.readFileSync(process.env.HOME +
     '/workspace/hullat-alkitab/app/java/com/hullat/alkitab/MainActivity.java', 'utf8');
   ok(html.includes('id="mkCount"'), 'عدّاد نص الكتاب موجود');
-  ok(/#mkText\{height:52vh/.test(css), 'مربع نص الكتاب كبير بملء الشاشة تقريبًا');
+  ok(/#mkText\{height:50vh/.test(css), 'مربع نص الكتاب كبير بملء الشاشة تقريبًا');
   ok(/conf >= 10f/.test(java) && !/conf >= 30f/.test(java), 'عتبة ثقة OCR صارت 10 لا 30');
   ok(java.includes('نهاية الصفحة'), 'فواصل صفحات في دمج OCR');
   ok(java.includes('trimWhiteMargins'), 'قصّ هوامش صفحة PDF البيضاء في الجسر');

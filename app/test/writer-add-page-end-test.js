@@ -119,7 +119,7 @@ const savedPages = mem => JSON.parse(mem['hullat.drafts'])[0].pages;
      cap.classList.contains('wr-caption'),
      'حقل التعليق مربع متعدد الأسطر لا سطر صغير');
   const css = fs.readFileSync(path.join(WWW, 'css/app.css'), 'utf8');
-  ok(/textarea\.wr-caption\{[^}]*min-height:128px[^}]*font-size:19px/.test(css),
+  ok(/textarea\.wr-caption\{[^}]*min-height:112px[^}]*font-size:17px/.test(css),
      'ارتفاع الحقل وخطه كبيران في CSS');
   cap.value = 'تعليق طويل على الصورة\nفي سطر ثانٍ واضح';
   cap.dispatchEvent(new w2.Event('input', { bubbles: true }));

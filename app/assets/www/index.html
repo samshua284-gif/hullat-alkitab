@@ -97,11 +97,6 @@
         <input type="range" id="wrAuthorSize" min="14" max="40" step="1" value="23" style="width:100%;margin:6px 0"></div>
     </div>
     <p class="note">لون عنوان الكتاب وحجمه ولون اسم الكاتب وحجمه اختيارات مستقلة، وافتراضيها مظهرهما الحالي فلا يتغير كتابك حتى تغيّر بنفسك.</p>
-    <div class="pager">
-      <button class="btn alt small" id="wrPrev">‹ السابق</button>
-      <span id="wrCounter"></span>
-      <button class="btn alt small" id="wrNext">التالي ›</button>
-    </div>
     <label class="f">عنوان الصفحة (اختياري)</label>
     <input type="text" id="wrPageTitle" placeholder="عنوان هذه الصفحة">
     <div class="row">
@@ -111,6 +106,11 @@
         <input type="range" id="wrPageTitleSize" min="18" max="48" step="1" value="28" style="width:100%;margin:6px 0"></div>
     </div>
     <p class="note">إن لم تكتب عنوانًا للصفحة بدأت بمحتواها مباشرة بلا عنوان تلقائي، ولون عنوانها وحجمه مستقلان عن لون متنها وحجمه.</p>
+    <div class="pager">
+      <button class="btn alt small" id="wrPrev">‹ السابق</button>
+      <span id="wrCounter"></span>
+      <button class="btn alt small" id="wrNext">التالي ›</button>
+    </div>
     <div id="wrPageWrap"><div id="wrPage" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="اكتب هنا…"></div></div>
     <div id="wrLinkBox" style="display:none">
       <label class="f">نص الرابط (الكلمة الملوّنة)</label>
