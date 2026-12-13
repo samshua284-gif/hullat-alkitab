@@ -2,8 +2,15 @@
 @font-face{font-family:'Noto Naskh Arabic';src:url('../fonts/NotoNaskhArabic-Bold.ttf');font-weight:bold}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
-body{font-family:'Noto Naskh Arabic','Traditional Arabic',serif;direction:rtl;background:var(--bg);color:var(--ink);-webkit-touch-callout:none}
-.rbar,.nav,.hero,button,label.f,h2.sec,.theme{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{font-family:'Noto Naskh Arabic','Traditional Arabic',serif;direction:rtl;background:var(--bg);color:var(--ink);-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+/* منع التحديد شامل كل الواجهة بلا استثناء: المكتبة وبطاقات الكتب وأوراق
+   الخيارات والعلامات والأزرار والعناوين، فلا يظهر شريط النسخ ولا مقابضه.
+   الاستثناء الوحيد: نص الكتاب المنضّد (#bookBody) بالضغط المطوّل،
+   وحقول الكتابة وورقة «نسخ نص الصفحة» (textarea) لأنها مواضع تحرير ونسخ. */
+.rbar,.nav,.hero,button,label.f,h2.sec,.theme,.sheet,.sheet *,.scrim,.toast,
+.grid,.book,.bookcover,.feat,.card,.searchbar,.themes,#pdfStage,#pdfBadge,#pdfHint
+{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,select{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 :root{--bg:#f7ead2;--ink:#3d2a17;--accent:#8a5a2b;--gold:#c9a227;--gold2:#f5d97e;--card:#fff8ea;--muted:#8a6d4a;--nav:#1c1409;--navink:#d9b878}
 body.theme-heritage{--bg:#fdf8ec;--ink:#2b2118;--accent:#0f5e5c;--card:#ffffff;--muted:#6b5a44;--nav:#0f5e5c;--navink:#fdf8ec}
 body.theme-night{--bg:#10131c;--ink:#e8e4d8;--accent:#e9c766;--card:#1c2130;--muted:#9aa3b8;--nav:#161b29;--navink:#e9c766}
@@ -109,8 +116,12 @@ input[type=range]{width:calc(100% - 32px);margin:6px 16px;accent-color:var(--acc
 #view-pdf{position:fixed;inset:0;padding:0;background:#14100a;z-index:55}
 #view-pdf.on{display:block}
 #pdfStage{position:absolute;inset:0;overflow:hidden;touch-action:none;background:#14100a}
-#pdfImg{width:100%;height:100%;object-fit:contain;display:block;transform-origin:center center;
-  -webkit-user-select:none;user-select:none}
+/* الصفحة تملأ ارتفاع الشاشة كاملًا (لا فراغ علوي/سفلي): أبعادها وموضعها
+   يحسبها layoutPdfImg في app.js بنسبة أبعاد الصفحة المقصوصة الهوامش،
+   والفائض عرضًا يُسحب يمينًا/يسارًا فلا يُقصّ حرف من المتن */
+#pdfImg{position:absolute;top:0;left:0;display:block;transform-origin:center center;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.copytext{width:100%;margin:0;height:44vh;line-height:2.0}
 #pdfImg.night{filter:invert(.92) hue-rotate(180deg) brightness(.92)}
 #pdfImg.bw{filter:grayscale(1) contrast(1.08)}
 #pdfImg.night.bw{filter:invert(.92) grayscale(1) brightness(.92)}

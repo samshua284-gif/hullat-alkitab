@@ -1,6 +1,9 @@
 package com.hullat.alkitab;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -734,11 +737,15 @@ public class MainActivity extends Activity {
                     int idx = Math.max(0, Math.min(page, pages - 1));
                     Bitmap bmp = trimWhiteMargins(
                         renderPdfPage(file, idx, Math.max(400, Math.min(width, 2200))));
+                    int bw = bmp.getWidth(), bh = bmp.getHeight();
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
                     bmp.compress(Bitmap.CompressFormat.JPEG, 82, out);
                     bmp.recycle();
                     JSONObject o = new JSONObject();
                     o.put("page", idx); o.put("pages", pages);
+                    /* أبعاد الصفحة بعد قصّ الهوامش: بها تملأ الواجهة ارتفاع
+                       الشاشة كاملًا وتسحب الفائض عرضًا دون قصّ حرف */
+                    o.put("w", bw); o.put("h", bh);
                     o.put("img", "data:image/jpeg;base64," +
                         Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
                     callback(cb, true, o.toString());
@@ -746,6 +753,61 @@ public class MainActivity extends Activity {
                     callback(cb, false, "تعذّر عرض الصفحة: " + e.getMessage());
                 }
             }).start();
+        }
+
+        /* نسخ نص صفحة واحدة من كتاب مصوّر: قراءة OCR داخل الهاتف،
+           وتُحفظ في ذاكرة التحويل فتُختصر عند تحويل الكتاب كله */
+        @JavascriptInterface public void pdfPageText(String id, int page, String cb) {
+            new Thread(() -> {
+                try {
+                    File file = pdfFile(id);
+                    if (!file.exists()) { callback(cb, false, "ملف الكتاب غير موجود في التطبيق"); return; }
+                    int pages;
+                    try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                         PdfRenderer renderer = new PdfRenderer(fd)) {
+                        pages = renderer.getPageCount();
+                    }
+                    int idx = Math.max(0, Math.min(page, pages - 1));
+                    File dir = ocrDir(id);
+                    if (!dir.exists()) dir.mkdirs();
+                    File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", idx));
+                    if (pageFile.exists()) {
+                        String cached;
+                        try (InputStream in = new FileInputStream(pageFile)) {
+                            ByteArrayOutputStream out = new ByteArrayOutputStream();
+                            byte[] buf = new byte[16384]; int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                            cached = out.toString("UTF-8").trim();
+                        }
+                        if (!cached.isEmpty()) { callback(cb, true, cached); return; }
+                    }
+                    TessBaseAPI api = initTess();
+                    if (api == null) { callback(cb, false, "تعذّر تشغيل محرك القراءة"); return; }
+                    Bitmap bmp = renderPdfPage(file, idx, 2000);
+                    String text = ocrBitmap(api, bmp);
+                    bmp.recycle();
+                    api.recycle();
+                    try (OutputStream out = new FileOutputStream(pageFile)) {
+                        out.write(text.getBytes(StandardCharsets.UTF_8));
+                    }
+                    callback(cb, true, text);
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّرت قراءة نص الصفحة: " + e.getMessage());
+                }
+            }).start();
+        }
+
+        /* نسخ نص إلى حافظة الهاتف */
+        @JavascriptInterface public void copyText(String text, String cb) {
+            ui.post(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("حُلّة الكتاب", text == null ? "" : text));
+                    callback(cb, true, "نُسخ");
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّر النسخ");
+                }
+            });
         }
 
         @JavascriptInterface public void pdfOcr(String id, String cb) { runPdfOcr(id, cb); }

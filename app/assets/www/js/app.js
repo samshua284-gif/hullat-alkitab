@@ -296,19 +296,59 @@
   }
   function loadPdfPage(page) {
     if (!pdfCur) return;
-    var width = Math.round(Math.min(1600, Math.max(720, (window.innerWidth || 400) * 2)));
+    /* عرض رسم أعلى لأن الصفحة ستملأ ارتفاع الشاشة مكبّرة، فتبقى الحروف حادة */
+    var width = Math.round(Math.min(2200, Math.max(720,
+      (window.innerWidth || 400) * 2, (window.innerHeight || 700) * 1.4)));
     if (!bridgeCall('pdfPage', [pdfCur.id, page, width], function (ok, payload) {
       if (!ok) { toast(payload); return; }
       var data; try { data = JSON.parse(payload); } catch (e) { data = null; }
       if (!data) { toast('تعذّر عرض الصفحة'); return; }
       pdfCur.page = data.page; pdfCur.pages = data.pages;
       pdfCur.scale = 1; pdfCur.tx = 0; pdfCur.ty = 0;
-      applyPdfTransform();
+      /* نسبة أبعاد الصفحة بعد قصّ هوامشها البيضاء في الجسر */
+      pdfCur.aspect = (data.w && data.h) ? data.w / data.h : 0;
       $('pdfImg').src = data.img;
+      layoutPdfImg(true);
       showPdfBadge();
       savePdfProgress();
     })) { toast('قراءة PDF متاحة في تطبيق الهاتف'); }
   }
+  /* ملء الشاشة بتكبير الصفحة: الارتفاع كاملًا بلا فراغ علوي/سفلي،
+     والعرض بنسبة أبعادها؛ الفائض عرضًا لا يُقصّ بل يُسحب يمينًا/يسارًا،
+     ويبدأ العرض من يمين الصفحة (أول السطر العربي). قصّ الهوامش وحده
+     لم يكن يكفي: object-fit:contain كان يلائم الصفحة كلها داخل شاشة
+     أطول منها نسبةً فيبقى الفراغ الأسود فوقها وتحتها. */
+  function layoutPdfImg(resetPan) {
+    if (!pdfCur) return;
+    var stage = $('pdfStage'), img = $('pdfImg');
+    var W = stage.clientWidth || window.innerWidth || 400;
+    var H = stage.clientHeight || window.innerHeight || 700;
+    pdfCur.stageW = W; pdfCur.stageH = H;
+    if (pdfCur.aspect > 0) {
+      pdfCur.imgH = H;
+      pdfCur.imgW = Math.round(H * pdfCur.aspect);
+    } else { /* أبعاد غير معروفة (جسر قديم): ملاءمة المسرح كما كانت */
+      pdfCur.imgW = W; pdfCur.imgH = H;
+    }
+    pdfCur.overflow = pdfCur.imgW > W + 1;
+    if (resetPan || pdfCur.panX == null)
+      pdfCur.panX = pdfCur.overflow ? (W - pdfCur.imgW) : Math.round((W - pdfCur.imgW) / 2);
+    pdfCur.panX = pdfCur.overflow
+      ? Math.min(0, Math.max(W - pdfCur.imgW, pdfCur.panX))
+      : Math.round((W - pdfCur.imgW) / 2);
+    img.style.width = pdfCur.imgW + 'px';
+    img.style.height = pdfCur.imgH + 'px';
+    img.style.left = Math.round(pdfCur.panX) + 'px';
+    img.style.top = '0px';
+    var hint = $('pdfHint');
+    if (hint) hint.textContent = pdfCur.overflow
+      ? 'اسحب يمينًا ويسارًا لقراءة عرض الصفحة، وعند طرفها اسحب للتقليب'
+      : 'مرّر يمينًا للصفحة التالية، ويسارًا للسابقة';
+    applyPdfTransform();
+  }
+  window.addEventListener('resize', function () {
+    if (pdfCur && currentView === 'pdf') layoutPdfImg(false);
+  });
   var pdfBadgeTimer = null;
   function showPdfBadge() {
     if (!pdfCur) return;
@@ -372,14 +412,64 @@
       jump: function (b) { loadPdfPage(b.page || 0); }
     });
   };
-  /* تقليب صفحات PDF بالتمرير: لليمين التالية ولليسار السابقة (تقليب كتاب عربي)،
-     ويلفّ بعد الأخيرة إلى الأولى. لا تقليب وهي مكبّرة (السحب لتحريكها)،
-     والنقرة القصيرة تخفي الأشرطة وتعيدها. */
+  /* نسخ نص الصفحة الحالية من كتاب مصوّر غير منضّد: تُقرأ بـ OCR داخل
+     الهاتف وتُعرض في ورقة قابلة للتحديد والنسخ والمشاركة */
+  $('pdfCopyBtn').onclick = function () {
+    if (!pdfCur) return;
+    var meta = pdfCur, page = pdfCur.page;
+    openSheet('<h3>نص الصفحة ' + E.toArabicDigits(page + 1) + '</h3>' +
+      '<p class="note" style="padding:0">جارٍ قراءة الصفحة داخل هاتفك دون اتصال…</p>');
+    if (!bridgeCall('pdfPageText', [meta.id, page], function (ok, payload) {
+      if (!ok) { openSheet('<h3>نص الصفحة</h3><p class="note" style="padding:0">' +
+        E.esc(payload) + '</p>'); return; }
+      var parsed = parseOcrPayload(payload);
+      var corrected = correctOcrText(parsed.text, parsed.low);
+      var text = cleanOcrText(corrected.text).trim();
+      if (!text) {
+        openSheet('<h3>نص الصفحة ' + E.toArabicDigits(page + 1) + '</h3>' +
+          '<p class="note" style="padding:0">لم تُقرأ كلمات عربية صالحة من هذه الصفحة؛ ' +
+          'ربما هي صورة أو خط قديم مشكّل تعذّرت قراءته.</p>');
+        return;
+      }
+      openSheet('<h3>نص الصفحة ' + E.toArabicDigits(page + 1) + ' — «' + E.esc(meta.title) + '»</h3>' +
+        '<p class="note" style="padding:0">تنبيه صادق: هذه قراءة آلية داخل هاتفك، ' +
+        'وقد تخطئ في الخط القديم المشكّل؛ راجعها قبل الاعتماد عليها. ' +
+        'حدّد ما تريد بالضغط المطوّل أو انسخ الكل.</p>' +
+        '<textarea class="copytext" id="copyPageText" readonly></textarea>' +
+        '<div class="row" style="padding:0">' +
+        '<button class="btn" id="copyPageAll">نسخ النص كله</button>' +
+        '<button class="btn alt" id="sharePageText">مشاركة النص</button></div>',
+        function (sheet) {
+          var ta = sheet.querySelector('#copyPageText');
+          ta.value = text;
+          sheet.querySelector('#copyPageAll').onclick = function () {
+            var done = function () { toast('نُسخ نص الصفحة؛ الصقه حيث تريد'); };
+            if (bridgeCall('copyText', [text], function (ok2) {
+              if (ok2) done(); else { ta.focus(); ta.select(); toast('حدّد النص وانسخه يدويًا'); }
+            })) return;
+            ta.focus(); ta.select();
+            try {
+              if (document.execCommand('copy')) done();
+              else toast('النص محدّد؛ انسخه من شريط النسخ');
+            } catch (e) { toast('النص محدّد؛ انسخه من شريط النسخ'); }
+          };
+          sheet.querySelector('#sharePageText').onclick = function () {
+            saveFile(meta.title + ' - صفحة ' + (page + 1) + '.txt',
+              'text/plain', textToBase64(text), true);
+          };
+        });
+    })) toast('نسخ نص الصفحة متاح في تطبيق الهاتف');
+  };
+  /* سحب صفحات PDF وتقليبها: الصفحة مالئة الارتفاع وفائضة عرضًا تُسحب
+     يمينًا/يسارًا لقراءة عرضها كاملًا دون قصّ حرف، فإذا بلغت طرفها
+     ومرّرت أبعد قلّبت الصفحة (يمينًا التالية ويسارًا السابقة، ويلفّ بعد
+     الأخيرة إلى الأولى). بلا فائض: التمرير يقلّب مباشرة كما كان.
+     لا تقليب وهي مكبّرة بالقرصة (السحب للتحريك)، والنقرة تخفي الأشرطة. */
   var pdfSwipe = null;
   $('pdfStage').addEventListener('touchstart', function (ev) {
     pdfSwipe = (ev.touches.length === 1 && pdfCur)
       ? { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX,
-          y: ev.touches[0].clientY, scale: pdfCur.scale }
+          y: ev.touches[0].clientY, scale: pdfCur.scale, panX: pdfCur.panX || 0 }
       : null;
   }, { passive: true });
   $('pdfStage').addEventListener('touchmove', function (ev) {
@@ -388,8 +478,14 @@
     var dy = ev.touches[0].clientY - pdfSwipe.y;
     if (Math.abs(dx) > Math.abs(dy)) {
       if (ev.cancelable) ev.preventDefault();
-      /* إزاحة خفيفة تتبع الإصبع حتى يظهر اتجاه التقليب */
-      $('pdfImg').style.transform = 'translate(' + Math.round(dx * 0.35) + 'px,0px) scale(1)';
+      if (pdfCur.overflow) {
+        /* السحب يحرّك الصفحة نفسها ضمن حدّي طرفيها */
+        pdfCur.panX = Math.min(0, Math.max(pdfCur.stageW - pdfCur.imgW, pdfSwipe.panX + dx));
+        $('pdfImg').style.left = Math.round(pdfCur.panX) + 'px';
+      } else {
+        /* إزاحة خفيفة تتبع الإصبع حتى يظهر اتجاه التقليب */
+        $('pdfImg').style.left = Math.round(pdfCur.panX + dx * 0.35) + 'px';
+      }
     }
   }, { passive: false });
   $('pdfStage').addEventListener('touchend', function (ev) {
@@ -399,18 +495,27 @@
     var dx = t ? t.clientX - pdfSwipe.x : 0;
     var dy = t ? t.clientY - pdfSwipe.y : 0;
     var wasZoomed = pdfSwipe.scale > 1;
+    var startPan = pdfSwipe.panX;
     pdfSwipe = null;
     if (wasZoomed) return; /* وهي مكبّرة: السحب للتحريك لا للتقليب */
     if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      turnPdfPage(dx > 0 ? 1 : -1); /* يمينًا: التالية، يسارًا: السابقة */
+      if (!pdfCur.overflow) {
+        turnPdfPage(dx > 0 ? 1 : -1); /* يمينًا: التالية، يسارًا: السابقة */
+      } else if (dx > 0 && startPan >= -1) {
+        turnPdfPage(1); /* عند الطرف الأيسر (نهاية الأسطر): يمينًا للتالية */
+      } else if (dx < 0 && startPan <= pdfCur.stageW - pdfCur.imgW + 1) {
+        turnPdfPage(-1); /* عند الطرف الأيمن (بداية الأسطر): يسارًا للسابقة */
+      } else {
+        layoutPdfImg(false); /* سحب داخل عرض الصفحة: يبقى حيث وصل */
+      }
     } else {
-      applyPdfTransform(); /* ارتداد إن لم تبلغ التمريرة حدّ التقليب */
+      layoutPdfImg(false); /* تثبيت الموضع أو ارتداد إزاحة التقليب */
       if (dt < 350 && Math.max(Math.abs(dx), Math.abs(dy)) < 12)
         $('view-pdf').classList.toggle('immersive');
     }
   });
   $('pdfStage').addEventListener('touchcancel', function () {
-    pdfSwipe = null; applyPdfTransform();
+    pdfSwipe = null; layoutPdfImg(false);
   });
   /* تنظيف ناتج قراءة الصفحات المصوّرة: حذف أسطر الهراء (أرقام ورموز بلا عربية
      كافية) حتى لا تتحول عناوين وفصولًا مشوّهة في الكتاب المنضّد */
@@ -1385,6 +1490,7 @@
     handleImported: handleImported, classifyImport: classifyImport,
     cleanOcrText: cleanOcrText, convertPdfToTypeset: convertPdfToTypeset,
     correctOcrText: correctOcrText, parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates,
-    updateMkCount: updateMkCount, setMkText: setMkText
+    updateMkCount: updateMkCount, setMkText: setMkText,
+    layoutPdfImg: layoutPdfImg, getPdfCur: function () { return pdfCur; }
   };
 })();

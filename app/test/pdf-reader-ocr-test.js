@@ -40,7 +40,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // كامل الشاشة في CSS
   ok(/#view-pdf\{position:fixed;inset:0/.test(css), 'قارئ PDF كامل الشاشة (fixed inset 0)');
-  ok(/#pdfImg\{width:100%;height:100%;object-fit:contain/.test(css), 'الصفحة تملأ العرض والارتفاع');
+  ok(/#pdfImg\{position:absolute;top:0;left:0/.test(css) && !/object-fit:contain/.test(css),
+     'الصفحة تملأ ارتفاع الشاشة بأبعاد محسوبة لا contain');
   ok(/#view-pdf\.immersive \.rbar/.test(css), 'النقر يخفي الشريط العلوي');
 
   // تنظيف هراء OCR من لقطة Hilal
