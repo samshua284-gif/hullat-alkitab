@@ -52,6 +52,9 @@
     openDraft(d.id);
   }
   function openDraft(id) {
+    /* مزامنة المسودة المفتوحة قبل التبديل: وإلا كتب الحفظ المؤجل
+       محررها فوق المسودة الجديدة أو ضاع آخر تعديل فيها */
+    if (cur && cur.id !== id) { clearTimeout(saveTimer); autosave(); }
     cur = drafts.filter(function (d) { return d.id === id; })[0];
     if (!cur) return;
     pageIdx = 0;
@@ -156,10 +159,15 @@
   $('wrPrev').onclick = function () { gotoPage(pageIdx - 1); };
   $('wrNext').onclick = function () { gotoPage(pageIdx + 1); };
   $('wrAddPage').onclick = function () {
-    syncFromForm();
+    if (!cur) return;
+    syncFromForm(); /* محتوى الصفحة الحالية يُحفظ فيها هي أولًا */
     cur.pages.splice(pageIdx + 1, 0, { title: '', text: '', style: null });
-    pageIdx++; autosave(); renderPage();
-    A.toast('أُضيفت صفحة جديدة');
+    pageIdx++;
+    /* بلا autosave قبل العرض: مزامنتها تكتب محرر الصفحة السابقة
+       فوق الصفحة الجديدة الفارغة فتظهر نسخة منها لا صفحة مستقلة */
+    cur.updated = Date.now(); persist(); renderDrafts(); renderPage();
+    $('wrSaved').textContent = 'حُفظت المسودة تلقائيًا في هاتفك ✓';
+    A.toast('أُضيفت صفحة جديدة فارغة');
   };
   $('wrDelPage').onclick = function () {
     if (!cur) return;
