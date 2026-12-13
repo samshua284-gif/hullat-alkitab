@@ -196,6 +196,7 @@
     var items = '<h3>' + E.esc(b.title) + '</h3>' +
       '<div class="item" data-act="open">فتح الكتاب</div>' +
       '<div class="item" data-act="rename">✏️ تغيير الاسم</div>' +
+      '<div class="item" data-act="savepdf">💾 حفظ الكتاب في الهاتف بصيغة PDF</div>' +
       '<div class="item" data-act="marks">🔖 علاماتي في هذا الكتاب (' +
         E.toArabicDigits(bookmarks.filter(function (m) { return m.bookId === b.id; }).length) + ')</div>' +
       (b.kind === 'pdf' ? '<div class="item" data-act="ocr">قراءة صفحاته وتحويلها كتابًا منضّدًا</div>' :
@@ -208,6 +209,7 @@
           if (it.dataset.act === 'rename') { renameBook(b); return; }
           closeSheet();
           if (it.dataset.act === 'open') openBook(b.id);
+          if (it.dataset.act === 'savepdf') saveBookPdfToPhone(b);
           if (it.dataset.act === 'marks') openBookmarks(b, null);
           if (it.dataset.act === 'ocr') convertPdfToTypeset(b);
           if (it.dataset.act === 'share') withBookHtml(b.id, function (html) {
@@ -219,6 +221,31 @@
           }
         };
       });
+    });
+  }
+  /* حفظ الكتاب في الهاتف بصيغة PDF من قائمة مكتبتي (1.26):
+     المستورد PDF تُحفظ نسخته الأصلية ملفًا كما هي، وغيره (مكتوب
+     الكاتب والمنضّد والمدمج) يُولَّد PDF من نسخته المنضّدة نفسها
+     كالتنضيد صفحاتٍ بلا فراغات (printFitHTML لصفحات الكاتب 1.22،
+     ونسخته المصحّحة إن وجدت)، باسم الكتاب في مكتبته. أول مرة
+     يختار مجلد الحفظ فيُحفظ في التطبيق، وكل كتاب بعده يُحفظ
+     تلقائيًا في المجلد نفسه دون سؤال مع إعلان الحفظ، وإن تعذّر
+     الوصول للمجلد المحفوظ ظهر اختيار المجلد من جديد (1.26). */
+  function saveBookPdfToPhone(b) {
+    toast('جارٍ حفظ «' + b.title + '» بصيغة PDF…');
+    if (b.kind === 'pdf') {
+      if (!bridgeCall('saveImportedPdf', [b.id, b.title],
+          function (ok, msg) { toast(msg); }))
+        toast('حفظ PDF يعمل داخل التطبيق على الهاتف');
+      return;
+    }
+    withBookHtml(b.id, function (html) {
+      if (!html) { toast('تعذّر فتح الكتاب لحفظه'); return; }
+      if (!bridgeCall('saveHtmlPdf', [E.printFitHTML(html), b.title],
+          function (ok, msg) { toast(msg); })) {
+        var w = window.open('', '_blank');
+        w.document.write(E.printFitHTML(html)); w.document.close(); w.print();
+      }
     });
   }
   /* تغيير اسم الكتاب في مكتبته (1.21): حقل فيه الاسم الحالي،

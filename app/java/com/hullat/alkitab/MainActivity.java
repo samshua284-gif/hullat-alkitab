@@ -14,13 +14,17 @@ import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.print.PageRange;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
+import android.print.PrintDocumentInfo;
 import android.print.PrintManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -59,6 +63,9 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private String pendingTextCb, pendingOcrCb, pendingImageCb, pendingBookCb, ttsCb;
+    private File pendingSaveFile; private String pendingSaveName, pendingSaveCb;
+    private boolean pendingSaveDelete; // ملف مولّد مؤقت يُحذف بعد نسخه، لا أصل المستورد
+    private WebView pdfSaveWeb; // يبقى حيًا حتى يكتمل توليد PDF وحفظه (1.26)
     private volatile boolean ocrCancelled = false;
     private boolean immersiveBars = false; // أشرطة النظام مخفية في القراءة الصافية
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -162,6 +169,9 @@ public class MainActivity extends Activity {
             if (pendingOcrCb != null) { callback(pendingOcrCb, false, "أُلغي الاختيار"); pendingOcrCb = null; }
             if (pendingImageCb != null) { callback(pendingImageCb, false, "أُلغي الاختيار"); pendingImageCb = null; }
             if (pendingBookCb != null) { callback(pendingBookCb, false, "أُلغي الاختيار"); pendingBookCb = null; }
+            if (pendingSaveCb != null) { callback(pendingSaveCb, false, "أُلغي الحفظ"); pendingSaveCb = null;
+                if (pendingSaveDelete && pendingSaveFile != null) pendingSaveFile.delete();
+                pendingSaveFile = null; pendingSaveDelete = false; }
             return;
         }
         if (req == 41 && pendingTextCb != null) {
@@ -210,6 +220,75 @@ public class MainActivity extends Activity {
             String cb = pendingBookCb; pendingBookCb = null;
             importBook(data.getData(), cb);
         }
+        if (req == 45 && pendingSaveCb != null) {
+            /* اختار مجلد الحفظ أول مرة: يُحفظ المجلد وإذنه في
+               التطبيق، ويُحفظ الكتاب فيه تلقائيًا، وكل كتاب بعده
+               يذهب إلى المجلد نفسه دون سؤال (1.26) */
+            String cb = pendingSaveCb; pendingSaveCb = null;
+            File src = pendingSaveFile; pendingSaveFile = null;
+            String name = pendingSaveName; pendingSaveName = null;
+            boolean deleteAfter = pendingSaveDelete; pendingSaveDelete = false;
+            Uri tree = data.getData();
+            try {
+                int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                getContentResolver().takePersistableUriPermission(tree, flags);
+            } catch (Exception ignored) {}
+            getSharedPreferences("hullat", MODE_PRIVATE).edit()
+                .putString("hullat.pdfSaveTree", tree.toString()).apply();
+            savePdfIntoTree(tree, src, name, cb, deleteAfter, false);
+        }
+    }
+
+    /* مجلد حفظ PDF المختار أول مرة يُحفظ في التطبيق مع إذنه،
+       وكل كتاب بعده يُحفظ تلقائيًا في المجلد نفسه دون سؤال،
+       مع إعلان الحفظ. إن تعذّر الوصول للمجلد المحفوظ (حُذف أو
+       سُحبت الإذن) يُنسى ويظهر اختيار المجلد من جديد (1.26). */
+    private void launchSaveFolderPicker(File src, String name, String cb,
+                                        boolean deleteAfter) {
+        pendingSaveFile = src; pendingSaveName = name;
+        pendingSaveCb = cb; pendingSaveDelete = deleteAfter;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        ui.post(() -> startActivityForResult(i, 45));
+    }
+
+    private void savePdfIntoTree(Uri tree, File src, String name, String cb,
+                                 boolean deleteAfter, boolean fromSaved) {
+        new Thread(() -> {
+            try {
+                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(tree,
+                    DocumentsContract.getTreeDocumentId(tree));
+                Uri fileUri = DocumentsContract.createDocument(
+                    getContentResolver(), docUri, "application/pdf", name);
+                if (fileUri == null)
+                    throw new Exception("تعذّر إنشاء الملف في المجلد");
+                try (InputStream in = new FileInputStream(src);
+                     OutputStream out = getContentResolver()
+                         .openOutputStream(fileUri, "wt")) {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                String actual = displayName(fileUri);
+                callback(cb, true, "حُفظ الكتاب في مجلدك المختار: " +
+                    (actual == null || actual.isEmpty() ? name : actual));
+                if (deleteAfter) src.delete();
+            } catch (Exception e) {
+                if (fromSaved) {
+                    /* المجلد المحفوظ تعذّر الوصول إليه: يُنسى
+                       ويظهر اختيار المجلد من جديد */
+                    getSharedPreferences("hullat", MODE_PRIVATE).edit()
+                        .remove("hullat.pdfSaveTree").apply();
+                    launchSaveFolderPicker(src, name, cb, deleteAfter);
+                } else {
+                    if (deleteAfter) src.delete();
+                    callback(cb, false, "تعذّر الحفظ: " + e.getMessage());
+                }
+            }
+        }).start();
     }
 
     /* ---------- استيراد كتاب من الهاتف (PDF / نصي / HTML) ---------- */
@@ -1105,6 +1184,170 @@ public class MainActivity extends Activity {
                 });
                 pv.loadDataWithBaseURL("file:///android_asset/www/", html, "text/html", "UTF-8", null);
             });
+        }
+
+        /* حفظ الكتاب في الهاتف بصيغة PDF من قائمة مكتبتي (1.26):
+           المستورد تُحفظ نسخته الأصلية ملفًا كما هي، وغيره يُولَّد
+           PDF من نسخته المنضّدة بمحرك طباعة WebView نفسه (A5 كالتنضيد
+           صفحاتٍ بلا فراغات). أول مرة يظهر اختيار مجلد الحفظ،
+           فيُحفظ المجلد في التطبيق ويُحفظ الكتاب فيه تلقائيًا
+           باسمه، وكل كتاب بعده يذهب إلى المجلد نفسه دون سؤال
+           مع إعلان الحفظ؛ وإن تعذّر الوصول للمجلد المحفوظ ظهر
+           اختيار المجلد من جديد. للكتب كلها. */
+        private String pdfFileName(String title) {
+            String name = (title == null ? "" : title.trim())
+                .replaceAll("[/\\\u0000-\u001f]", "_");
+            if (name.isEmpty()) name = "كتاب";
+            if (!name.toLowerCase(Locale.ROOT).endsWith(".pdf")) name += ".pdf";
+            return name;
+        }
+
+        private void savePdfFileToPhone(File src, String name, String cb,
+                                        boolean deleteAfter) {
+            String saved = getSharedPreferences("hullat", MODE_PRIVATE)
+                .getString("hullat.pdfSaveTree", null);
+            if (saved != null) {
+                savePdfIntoTree(Uri.parse(saved), src, name, cb,
+                                deleteAfter, true);
+                return;
+            }
+            launchSaveFolderPicker(src, name, cb, deleteAfter);
+        }
+
+        @JavascriptInterface public void saveImportedPdf(String id, String title,
+                                                        String cb) {
+            File src = pdfFile(id);
+            if (!src.exists()) {
+                callback(cb, false, "ملف الكتاب غير موجود في التطبيق");
+                return;
+            }
+            savePdfFileToPhone(src, pdfFileName(title), cb, false);
+        }
+
+        @JavascriptInterface public void saveHtmlPdf(final String html,
+                                                    final String title,
+                                                    final String cb) {
+            ui.post(() -> {
+                WebView pv = new WebView(MainActivity.this);
+                pdfSaveWeb = pv;
+                /* سكربت ملاءمة صفحات الكاتب لورقة PDF يعمل قبل الحفظ (1.22) */
+                pv.getSettings().setJavaScriptEnabled(true);
+                pv.setWebViewClient(new WebViewClient() {
+                    @Override public void onPageFinished(WebView view, String url) {
+                        /* مهلة قصيرة لتستقر ملاءمة الصفحات والصور */
+                        ui.postDelayed(() -> writeHtmlPdf(view, title, cb), 400);
+                    }
+                });
+                pv.loadDataWithBaseURL("file:///android_asset/www/", html,
+                    "text/html", "UTF-8", null);
+            });
+        }
+
+        private void writeHtmlPdf(WebView view, String title, String cb) {
+            final String name = pdfFileName(title);
+            final java.util.concurrent.atomic.AtomicBoolean settled =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+            try {
+                File dir = new File(getCacheDir(), "savepdf");
+                if (!dir.exists()) dir.mkdirs();
+                final File tmp = new File(dir, name);
+                final PrintAttributes attrs = new PrintAttributes.Builder()
+                    .setMediaSize(PrintAttributes.MediaSize.ISO_A5)
+                    .setResolution(new PrintAttributes.Resolution(
+                        "pdf", "pdf", 300, 300))
+                    .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                    .build();
+                final ParcelFileDescriptor pfd = ParcelFileDescriptor.open(tmp,
+                    ParcelFileDescriptor.MODE_CREATE
+                    | ParcelFileDescriptor.MODE_TRUNCATE
+                    | ParcelFileDescriptor.MODE_WRITE_ONLY);
+                /* إن لم يردّ محرك الطباعة أو رفض الغلاف، ترجع
+                   قائمة الطباعة كالمعتاد فلا يتعطل الحفظ */
+                Runnable fallback = () -> {
+                    if (!settled.compareAndSet(false, true)) return;
+                    try { pfd.close(); } catch (Exception ignored) {}
+                    tmp.delete();
+                    PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                    pm.print(title, view.createPrintDocumentAdapter(title), attrs);
+                    pdfSaveWeb = null;
+                    callback(cb, true,
+                        "اختر «حفظ كـ PDF» من قائمة الطباعة واحفظه في مجلدك");
+                };
+                ui.postDelayed(fallback, 90000);
+                PrintDocumentAdapter adapter =
+                    view.createPrintDocumentAdapter(title);
+                adapter.onLayout(attrs, null, new CancellationSignal(),
+                    new android.print.LayoutCallback() {
+                        @Override public void onLayoutFinished(
+                                PrintDocumentInfo info, boolean changed) {
+                            if (settled.get()) {
+                                try { pfd.close(); } catch (Exception ignored) {}
+                                tmp.delete();
+                                return;
+                            }
+                            adapter.onWrite(
+                                new PageRange[]{PageRange.ALL_PAGES}, pfd,
+                                new CancellationSignal(),
+                                new android.print.WriteCallback() {
+                                    @Override public void onWriteFinished(
+                                            PageRange[] pages) {
+                                        try { pfd.close(); }
+                                        catch (Exception ignored) {}
+                                        if (!settled.compareAndSet(false, true)) {
+                                            tmp.delete();
+                                            return;
+                                        }
+                                        pdfSaveWeb = null;
+                                        savePdfFileToPhone(tmp, name, cb, true);
+                                    }
+                                    @Override public void onWriteFailed(
+                                            CharSequence error) {
+                                        try { pfd.close(); }
+                                        catch (Exception ignored) {}
+                                        if (!settled.compareAndSet(false, true)) {
+                                            tmp.delete();
+                                            return;
+                                        }
+                                        pdfSaveWeb = null; tmp.delete();
+                                        callback(cb, false,
+                                            "تعذّر توليد PDF: " + error);
+                                    }
+                                });
+                        }
+                        @Override public void onLayoutFailed(CharSequence error) {
+                            try { pfd.close(); } catch (Exception ignored) {}
+                            if (!settled.compareAndSet(false, true)) {
+                                tmp.delete();
+                                return;
+                            }
+                            pdfSaveWeb = null; tmp.delete();
+                            callback(cb, false, "تعذّر توليد PDF: " + error);
+                        }
+                    }, null);
+            } catch (Throwable e) {
+                /* رفض النظام غلاف الردود أو تعذّر التوليد: قائمة
+                   الطباعة تحفظ كالمعتاد */
+                if (settled.compareAndSet(false, true)) {
+                    try {
+                        PrintManager pm =
+                            (PrintManager) getSystemService(PRINT_SERVICE);
+                        PrintAttributes attrs = new PrintAttributes.Builder()
+                            .setMediaSize(PrintAttributes.MediaSize.ISO_A5)
+                            .setResolution(new PrintAttributes.Resolution(
+                                "pdf", "pdf", 300, 300))
+                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                            .build();
+                        pm.print(title,
+                            view.createPrintDocumentAdapter(title), attrs);
+                        pdfSaveWeb = null;
+                        callback(cb, true,
+                            "اختر «حفظ كـ PDF» من قائمة الطباعة واحفظه في مجلدك");
+                    } catch (Throwable e2) {
+                        pdfSaveWeb = null;
+                        callback(cb, false, "تعذّر توليد PDF: " + e2.getMessage());
+                    }
+                }
+            }
         }
 
         @JavascriptInterface public void ttsSpeak(String text, String cb) {
