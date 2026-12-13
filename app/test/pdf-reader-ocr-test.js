@@ -40,7 +40,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // كامل الشاشة في CSS
   ok(/#view-pdf\{position:fixed;inset:0/.test(css), 'قارئ PDF كامل الشاشة (fixed inset 0)');
-  ok(/#pdfImg\{position:absolute;top:0;left:0/.test(css) && !/object-fit:contain/.test(css),
+  ok(/#pdfImg\{position:absolute;top:0;left:0/.test(css) && !/#pdfImg\{[^}]*object-fit:contain/.test(css),
      'الصفحة تملأ ارتفاع الشاشة بأبعاد محسوبة لا contain');
   ok(/#view-pdf\.immersive \.rbar/.test(css), 'النقر يخفي الشريط العلوي');
 

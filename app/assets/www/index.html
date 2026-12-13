@@ -92,6 +92,14 @@
     <label class="f">عنوان الصفحة (اختياري)</label>
     <input type="text" id="wrPageTitle" placeholder="عنوان هذه الصفحة">
     <div id="wrPageWrap"><div id="wrPage" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="اكتب هنا…"></div></div>
+    <div id="wrLinkBox" style="display:none">
+      <label class="f">نص الرابط (الكلمة الملوّنة)</label>
+      <input type="text" id="wrLinkText" placeholder="مثال: موقع المكتبة">
+      <label class="f">الرابط</label>
+      <input type="text" id="wrLinkUrl" placeholder="https://example.com" dir="ltr" style="text-align:left">
+      <div class="row"><button class="btn small" id="wrLinkInsert">إدراج الرابط في موضع المؤشر</button><button class="btn alt small" id="wrLinkDelete" style="display:none">حذف الرابط</button></div>
+    </div>
+    <div id="wrImages"></div>
     <div class="row">
       <button class="btn alt small" id="wrAddImage">إضافة صورة هنا</button>
       <button class="btn alt small" id="wrAddLink">إضافة رابط</button>
@@ -111,7 +119,7 @@
       <option value="serif">كلاسيكي</option>
       <option value="sans-serif">بسيط بلا زوائد</option>
     </select>
-    <label class="f">حجم الخط</label>
+    <label class="f">حجم الخط <span id="wrSizeVal"></span></label>
     <input type="range" id="wrSize" min="15" max="32" step="1">
     <div class="row">
       <div style="flex:1"><label class="f" style="margin-right:0">لون النص</label>
@@ -119,14 +127,6 @@
       <div style="flex:1"><label class="f" style="margin-right:0">لون خلفية الصفحة</label>
         <input type="color" id="wrBg" value="#fbf3df" class="colorpick"></div>
     </div>
-    <div id="wrLinkBox" style="display:none">
-      <label class="f">نص الرابط (الكلمة الملوّنة)</label>
-      <input type="text" id="wrLinkText" placeholder="مثال: موقع المكتبة">
-      <label class="f">الرابط</label>
-      <input type="text" id="wrLinkUrl" placeholder="https://example.com" dir="ltr" style="text-align:left">
-      <div class="row"><button class="btn small" id="wrLinkInsert">إدراج الرابط في موضع المؤشر</button></div>
-    </div>
-    <div id="wrImages"></div>
     <p class="note" id="wrSaved"></p>
     <h2 class="sec"><span class="orn">✦</span> عند الانتهاء</h2>
     <div class="row">

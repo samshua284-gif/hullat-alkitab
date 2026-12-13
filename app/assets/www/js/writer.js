@@ -13,7 +13,8 @@
     syncFromForm();
     cur.updated = Date.now();
     persist();
-    $('wrSaved').textContent = 'حُفظت المسودة تلقائيًا في هاتفك';
+    $('wrSaved').textContent = 'حُفظت المسودة تلقائيًا في هاتفك ✓';
+    renderDrafts();
   }
   function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(autosave, 500); }
 
@@ -25,10 +26,19 @@
     }
     box.innerHTML = '<h2 class="sec"><span class="orn">✦</span> مسوداتي</h2>' + drafts.map(function (d) {
       return '<div class="card result" data-id="' + d.id + '"><div class="t">' + E.esc(d.title || 'كتاب بلا عنوان') + '</div>' +
-        '<div class="d">' + E.esc(d.author || '') + ' · ' + E.toArabicDigits(d.pages.length) + ' صفحة</div></div>';
+        '<div class="d">' + E.esc(d.author || '') + ' · ' + E.toArabicDigits(d.pages.length) + ' صفحة — انقر للفتح والكتابة</div>' +
+        '<button type="button" class="btn alt small wr-draft-del" data-deldraft="' + d.id + '">حذف المسودة</button></div>';
     }).join('');
     box.querySelectorAll('.result').forEach(function (el) {
       el.onclick = function () { openDraft(el.dataset.id); };
+    });
+    box.querySelectorAll('[data-deldraft]').forEach(function (b) {
+      b.onclick = function (ev) {
+        ev.stopPropagation();
+        drafts = drafts.filter(function (d) { return d.id !== b.dataset.deldraft; });
+        if (cur && cur.id === b.dataset.deldraft) { cur = null; $('wrEditor').style.display = 'none'; }
+        persist(); renderDrafts(); A.toast('حُذفت المسودة');
+      };
     });
   }
 
@@ -60,16 +70,28 @@
   var IMG_W = { small: '45%', medium: '70%', full: '100%' };
   function figureHTML(id) {
     var img = (cur.images || {})[id] || {};
-    return '<figure class="wr-fig" contenteditable="false" data-img="' + id +
-      '" title="انقر الصورة لتعديل تعليقها وحجمها أو نقلها أو حذفها">' +
-      '<img src="' + (img.data || '') + '" style="width:' + (IMG_W[img.size] || '100%') + '" alt=""/>' +
-      (img.caption ? '<figcaption>' + E.esc(img.caption) + '</figcaption>' : '') + '</figure>';
+    /* شريط أزرار ظاهر دائمًا تحت الصورة نفسها: لا اعتماد على نقر
+       الصورة ولا على لوحة بعيدة أسفل الصفحة لا يراها الكاتب */
+    return '<figure class="wr-fig" contenteditable="false" data-img="' + id + '">' +
+      '<img draggable="false" src="' + (img.data || '') + '" style="width:' + (IMG_W[img.size] || '70%') + '" alt=""/>' +
+      (img.caption ? '<figcaption>' + E.esc(img.caption) + '</figcaption>' : '') +
+      '<div class="wr-figbar">' +
+      '<button type="button" data-act="smaller" data-id="' + id + '">تصغير −</button>' +
+      '<button type="button" data-act="bigger" data-id="' + id + '">تكبير +</button>' +
+      '<button type="button" data-act="up" data-id="' + id + '">لأعلى ↑</button>' +
+      '<button type="button" data-act="down" data-id="' + id + '">لأسفل ↓</button>' +
+      '<button type="button" data-act="caption" data-id="' + id + '">تعليق</button>' +
+      '<button type="button" data-act="del" data-id="' + id + '">حذف الصورة</button>' +
+      '</div></figure>';
   }
   function textToEditorHTML(text) {
     return String(text || '').split(/(\[\[صورة:[A-Za-z0-9_-]+\]\])/g).map(function (part) {
       var m = part.match(/^\[\[صورة:([A-Za-z0-9_-]+)\]\]$/);
       if (m) return figureHTML(m[1]);
-      return E.esc(part).replace(/\n/g, '<br>');
+      return E.esc(part)
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+          '<a href="$2" class="wr-link" contenteditable="false" data-url="$2">$1</a>')
+        .replace(/\n/g, '<br>');
     }).join('');
   }
   function serializeEditor() {
@@ -80,6 +102,9 @@
         if (n.nodeType !== 1) return;
         var tag = n.tagName;
         if (tag === 'BR') { out.push('\n'); return; }
+        if (tag === 'A' && n.dataset.url) {
+          out.push('[' + n.textContent + '](' + n.dataset.url + ')'); return;
+        }
         if (tag === 'FIGURE' && n.dataset.img) {
           out.push('\n[[صورة:' + n.dataset.img + ']]\n'); return;
         }
@@ -107,6 +132,7 @@
     ta.style.background = st.bg;
     $('wrFont').value = st.font;
     $('wrSize').value = st.size;
+    if ($('wrSizeVal')) $('wrSizeVal').textContent = E.toArabicDigits(st.size);
     $('wrColor').value = st.color;
     $('wrBg').value = st.bg;
     renderImages(null);
@@ -136,10 +162,13 @@
     A.toast('أُضيفت صفحة جديدة');
   };
   $('wrDelPage').onclick = function () {
+    if (!cur) return;
     if (cur.pages.length === 1) { A.toast('لا تُحذف الصفحة الوحيدة'); return; }
+    /* بلا autosave هنا: مزامنتها تكتب نص الصفحة المحذوفة فوق التالية */
+    cur.title = $('wrTitle').value.trim(); cur.author = $('wrAuthor').value.trim();
     cur.pages.splice(pageIdx, 1);
     pageIdx = Math.max(0, pageIdx - 1);
-    autosave(); renderPage();
+    cur.updated = Date.now(); persist(); renderDrafts(); renderPage();
     A.toast('حُذفت الصفحة');
   };
   ['wrTitle', 'wrAuthor', 'wrPageTitle', 'wrPage'].forEach(function (id) {
@@ -154,7 +183,14 @@
     };
     if ($('wrScope').value === 'page') cur.pages[pageIdx].style = st;
     else { cur.style = st; cur.pages[pageIdx].style = null; }
-    autosave(); renderPage();
+    /* أثر فوري على المحرر نفسه بلا إعادة رسمه: إعادة الرسم كانت
+       تقتل المؤشر والتحديد وتفصل الكاتب عن موضعه */
+    var ta = $('wrPage');
+    ta.style.fontFamily = st.font; ta.style.fontSize = st.size + 'px';
+    ta.style.color = st.color; ta.style.background = st.bg;
+    if ($('wrSizeVal')) $('wrSizeVal').textContent = E.toArabicDigits(st.size);
+    syncFromForm(); cur.updated = Date.now(); persist();
+    $('wrSaved').textContent = 'حُفظت المسودة تلقائيًا في هاتفك ✓';
   }
   ['wrFont', 'wrSize', 'wrColor', 'wrBg'].forEach(function (id) {
     $(id).addEventListener('input', applyStyleChange);
@@ -185,14 +221,17 @@
     // أنماط الصفحات الخاصة
     book.chapters.forEach(function (c, i) {
       if (!c.style) return;
-      extra += '<style>#ch' + (i + 1) + '{color:' + c.style.color + '}</style>';
+      extra += '<style>#ch' + (i + 1) + '{font-family:' + c.style.font +
+        ';font-size:' + (c.style.size / 16) + 'rem;color:' + c.style.color +
+        ';background:' + c.style.bg + ';padding:1rem;border-radius:12px}</style>';
     });
     return html.replace('</head>', extra + '</head>');
   }
   $('wrTypeset').onclick = function () {
     if (!cur) return;
     autosave();
-    var id = A.addBookToLibrary(draftToBook());
+    var id = A.addBookToLibrary(draftToBook(), cur.libraryId);
+    cur.libraryId = id; persist();
     A.toast('نُضّد كتابك وأُضيف إلى مكتبتي للمعاينة');
     A.openBook(id);
   };
@@ -207,7 +246,7 @@
   $('wrToLibrary').onclick = function () {
     if (!cur) return;
     autosave();
-    A.addBookToLibrary(draftToBook());
+    cur.libraryId = A.addBookToLibrary(draftToBook(), cur.libraryId); persist();
     A.toast('أُضيف «' + (cur.title || 'كتابك') + '» إلى مكتبتي');
     A.show('home');
   };
@@ -234,10 +273,76 @@
     });
     renderImages(id);
   }
-  $('wrPage').addEventListener('click', function (ev) {
+  var SIZE_ORDER = ['small', 'medium', 'full'];
+  function resizeImage(id, dir) {
+    cur.images = cur.images || {};
+    var img = cur.images[id]; if (!img) return;
+    var i = SIZE_ORDER.indexOf(img.size || 'medium');
+    i = Math.max(0, Math.min(SIZE_ORDER.length - 1, i + dir));
+    img.size = SIZE_ORDER[i];
+    var fig = $('wrPage').querySelector('figure[data-img="' + id + '"]');
+    if (fig) fig.querySelector('img').style.width = IMG_W[img.size];
+    syncFromForm(); cur.updated = Date.now(); persist(); renderDrafts();
+    A.toast('حجم الصورة: ' + (img.size === 'small' ? 'صغير' : img.size === 'medium' ? 'متوسط' : 'كامل العرض'));
+  }
+  function deleteImage(id) {
+    var fig = $('wrPage').querySelector('figure[data-img="' + id + '"]');
+    if (fig) fig.remove();
+    if (cur.images) delete cur.images[id];
+    syncFromForm(); cur.updated = Date.now(); persist(); renderDrafts();
+    renderImages(null);
+    A.toast('حُذفت الصورة');
+  }
+  function moveImage(id, dir) {
+    syncFromForm();
+    var lines = cur.pages[pageIdx].text.split('\n');
+    var marker = '[[صورة:' + id + ']]';
+    var idx = lines.findIndex(function (l) { return l.trim() === marker; });
+    if (idx < 0) { A.toast('الصورة في أول الصفحة أو آخرها'); return; }
+    lines.splice(idx, 1);
+    var target = dir < 0 ? Math.max(0, idx - 2) : Math.min(lines.length, idx + 2);
+    if (target === idx) { A.toast(dir < 0 ? 'الصورة في أول الصفحة' : 'الصورة في آخر الصفحة'); }
+    lines.splice(target, 0, marker);
+    cur.pages[pageIdx].text = lines.join('\n');
+    cur.updated = Date.now(); persist(); renderDrafts();
+    renderPage(); selectFigure(id);
+  }
+  /* لمس ونقر: أزرار الصورة الظاهرة تعمل بحدث اللمس نفسه، ونقر
+     الصورة يفتح لوحة تعليقها أسفل المحرر مباشرة ويمرّر إليها */
+  function onEditorTap(ev) {
+    var btn = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (btn) {
+      ev.preventDefault(); ev.stopPropagation();
+      var id = btn.dataset.id, act = btn.dataset.act;
+      if (act === 'smaller') resizeImage(id, -1);
+      else if (act === 'bigger') resizeImage(id, 1);
+      else if (act === 'del') deleteImage(id);
+      else if (act === 'up') moveImage(id, -1);
+      else if (act === 'down') moveImage(id, 1);
+      else if (act === 'caption') {
+        selectFigure(id);
+        var cap = document.querySelector('[data-cap="' + id + '"]');
+        if (cap) { cap.scrollIntoView({ block: 'center' }); cap.focus(); }
+      }
+      return;
+    }
+    var link = ev.target.closest ? ev.target.closest('a.wr-link') : null;
+    if (link) {
+      ev.preventDefault();
+      editingLink = link;
+      $('wrLinkText').value = link.textContent;
+      $('wrLinkUrl').value = link.dataset.url || '';
+      $('wrLinkInsert').textContent = 'حفظ تعديل الرابط';
+      $('wrLinkDelete').style.display = '';
+      var box = $('wrLinkBox');
+      box.style.display = 'block';
+      box.scrollIntoView({ block: 'center' });
+      return;
+    }
     var fig = ev.target.closest ? ev.target.closest('figure.wr-fig') : null;
     if (fig) selectFigure(fig.dataset.img);
-  });
+  }
+  $('wrPage').addEventListener('click', onEditorTap);
   $('wrPage').addEventListener('paste', function (ev) {
     /* لصق نص صافٍ بلا تنسيق غريب يدخل الصفحة */
     var cd = ev.clipboardData || window.clipboardData;
@@ -344,10 +449,14 @@
     var done = function (dataUrl) {
       cur.images = cur.images || {};
       var id = 'img' + Date.now().toString(36);
-      cur.images[id] = { data: dataUrl, caption: '', size: 'full' };
+      cur.images[id] = { data: dataUrl, caption: '', size: 'medium' };
       var holder = document.createElement('div');
       holder.innerHTML = figureHTML(id);
-      insertAtCaret(holder.firstChild);
+      var fig = holder.firstChild;
+      insertAtCaret(fig);
+      /* سطر فارغ بعد الصورة ليكتب الكاتب بعدها فورًا */
+      var after = document.createElement('div'); after.innerHTML = '<br>';
+      fig.parentNode.insertBefore(after, fig.nextSibling);
       syncFromForm(); autosave(); selectFigure(id);
       A.toast('أُضيفت الصورة في موضع المؤشر؛ انقرها لتعليقها وحجمها');
     };
@@ -366,6 +475,7 @@
   };
 
   /* ---------- روابط داخل النص ---------- */
+  var editingLink = null;
   $('wrAddLink').onclick = function () {
     if (!cur) return;
     var range = editorRange();
@@ -380,13 +490,40 @@
     var text = $('wrLinkText').value.trim();
     var url = $('wrLinkUrl').value.trim();
     if (!E.isValidUrl(url)) { A.toast('صيغة الرابط غير صحيحة؛ يجب أن يبدأ بـ https:// أو http://'); return; }
-    var markup = '[' + (text || url) + '](' + url + ')';
-    insertAtCaret(document.createTextNode(markup));
+    if (editingLink && $('wrPage').contains(editingLink)) {
+      editingLink.textContent = text || url;
+      editingLink.dataset.url = url; editingLink.href = url;
+      editingLink = null;
+    } else {
+      var a = document.createElement('a');
+      a.href = url; a.className = 'wr-link';
+      a.setAttribute('contenteditable', 'false'); a.dataset.url = url;
+      a.textContent = text || url;
+      insertAtCaret(a);
+    }
     $('wrLinkBox').style.display = 'none';
+    $('wrLinkInsert').textContent = 'إدراج الرابط في موضع المؤشر';
+    $('wrLinkDelete').style.display = 'none';
     $('wrLinkText').value = ''; $('wrLinkUrl').value = '';
     syncFromForm(); autosave();
     A.toast('أُدرج الرابط؛ سيظهر ملوّنًا وقابلًا للنقر في القراءة');
   };
+
+  $('wrLinkDelete').onclick = function () {
+    if (editingLink && $('wrPage').contains(editingLink)) {
+      var t = document.createTextNode(editingLink.textContent);
+      editingLink.parentNode.replaceChild(t, editingLink);
+    }
+    editingLink = null;
+    $('wrLinkBox').style.display = 'none';
+    $('wrLinkInsert').textContent = 'إدراج الرابط في موضع المؤشر';
+    $('wrLinkDelete').style.display = 'none';
+    syncFromForm(); autosave();
+    A.toast('حُذف الرابط وبقي نصه');
+  };
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && cur) autosave();
+  });
 
   renderDrafts();
   window.HullatWriter = { drafts: function () { return drafts; }, draftToBook: draftToBook,

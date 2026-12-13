@@ -1374,9 +1374,14 @@
       .replace(/^\*+\s*/gm, '')
       .replace(/\n{3,}/g, '\n\n');
   }
-  function addBookToLibrary(book) {
-    var id = 'u' + Date.now().toString(36);
+  function addBookToLibrary(book, existingId) {
     var html = E.renderBookHTML(book, settings.readTheme);
+    var old = existingId && userBooks.filter(function (b) { return b.id === existingId; })[0];
+    if (old) { /* إعادة تنضيد المسودة نفسها تحدّث نسختها لا تكرّرها */
+      old.title = book.title; old.author = book.author; old.html = html;
+      store.set('books', userBooks); renderLibrary(); return old.id;
+    }
+    var id = 'u' + Date.now().toString(36);
     userBooks.unshift({ id: id, title: book.title, author: book.author, html: html });
     store.set('books', userBooks);
     renderLibrary();
