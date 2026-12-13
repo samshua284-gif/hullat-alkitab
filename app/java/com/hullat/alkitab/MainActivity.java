@@ -1088,6 +1088,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void printHtml(final String html, final String title, final String cb) {
             ui.post(() -> {
                 WebView pv = new WebView(MainActivity.this);
+                /* سكربت ملاءمة صفحات الكاتب لورقة PDF يعمل قبل الطباعة (1.22) */
+                pv.getSettings().setJavaScriptEnabled(true);
                 pv.setWebViewClient(new WebViewClient() {
                     @Override public void onPageFinished(WebView view, String url) {
                         PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);

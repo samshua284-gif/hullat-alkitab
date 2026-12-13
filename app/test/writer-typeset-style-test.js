@@ -98,7 +98,7 @@ const setStyle = (w, d, font, size, color, bg) => {
   // كتاب تراثي عادي: زخرفة الحرف الأول باقية له كما كانت
   const E = w.HullatEngine;
   const heritage = E.renderBookHTML(E.parseText('نص تراثي طويل يكفي فقرة أولى هنا.', { title: 'تراث' }), 'desert');
-  ok(!heritage.includes('writer-chapter') &&
+  ok(!heritage.includes('<section class="writer-chapter"') && !heritage.includes('<body class="writer">') &&
      !heritage.includes('p.first::first-letter{font-size:inherit'),
      'الكتب غير كتب الكاتب: لا تغيير في تنضيدها');
 

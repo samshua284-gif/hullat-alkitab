@@ -313,7 +313,7 @@
   }
   function styledBookHTML() {
     var book = draftToBook();
-    var html = E.renderBookHTML(book, A.settings.readTheme);
+    var html = E.printBookHTML(book, A.settings.readTheme); /* PDF كالتنضيد: كل صفحة صفحة واحدة (1.22) */
     var st = cur.style;
     var extra = '<style>body{font-family:' + st.font + ';font-size:' + (st.size / 16) + 'rem;' +
       'color:' + st.color + ';background:' + st.bg + '}</style>';

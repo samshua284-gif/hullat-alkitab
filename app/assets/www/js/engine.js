@@ -156,12 +156,54 @@
     };
   }
 
+  /* قواعد طباعة PDF (1.22): سبب الصفحات الفارغة الكثيرة أن الغلاف
+     والفهرس بلا كسر صفحة فاجتمعا في صفحة، وعنوان كل صفحة كاتب
+     h2.ch فيه page-break-before:always داخل قسمه فبدأ القسم بصفحة
+     فارغة، ومحتوى الصفحة (نص وصورة طولية بعرض كامل) أطول من ورقة
+     A5 ففاض على صفحات تالية أغلبها فارغ، ورقم @bottom-center عدّ
+     الغلاف والفهرس فكثرت الأرقام وخالفت القارئ. الآن: الغلاف صفحة
+     والفهرس صفحة، وكل صفحة كاتب صفحة PDF واحدة بارتفاع منطقة
+     الطباعة (A5 ناقص الهوامش = ١٧١مم) بلا فيض، صورتها مقيدة
+     الارتفاع، ورقمها تحتها كما في القارئ، وسكربت الملاءمة في
+     printFitHTML يصغّر المحتوى الأطول حتى يدخل كله بلا قصّ. */
+  var PRINT_RULES = [
+    ['body', 'padding:0'],
+    ['*', '-webkit-print-color-adjust:exact;print-color-adjust:exact'],
+    ['.cover', 'page-break-after:always;break-after:page;padding-top:34mm'],
+    ['.toc', 'page-break-after:always;break-after:page'],
+    ['.toc + h2.ch', 'page-break-before:auto;break-before:auto'],
+    ['h2.ch', 'margin-top:0'],
+    ['img', 'max-width:100%'],
+    ['body.writer .cover,body.writer .toc,body.writer section.writer-chapter',
+      'height:171mm;overflow:hidden;position:relative;box-sizing:border-box;' +
+      'page-break-after:always;break-after:page'],
+    ['body.writer section.writer-chapter:last-of-type',
+      'page-break-after:auto;break-after:auto'],
+    ['body.writer .cover', 'padding:30mm 6mm 6mm'],
+    ['body.writer .toc', 'padding:10mm 6mm 6mm'],
+    ['body.writer section.writer-chapter',
+      'padding:5mm 6mm 11mm !important;border-radius:0 !important'],
+    ['body.writer h2.ch',
+      'page-break-before:auto;break-before:auto;margin:0 0 .6rem'],
+    ['body.writer figure', 'margin:.6rem 0'],
+    ['body.writer figure img', 'max-height:52mm;object-fit:contain'],
+    ['body.writer .end', 'margin-top:.5rem;font-size:.85rem'],
+    ['body.writer h2.ch .orn', 'font-size:.75rem;margin-top:0;line-height:1.3'],
+    ['body.writer .pnum',
+      'display:block;position:absolute;bottom:3mm;left:0;right:0;' +
+      'text-align:center;font-size:11pt;opacity:.6;z-index:2']
+  ];
+  function printCSS() {
+    return '@media print{\n' + PRINT_RULES.map(function (r) {
+      return r[0] + '{' + r[1] + '}';
+    }).join('\n') + '\n}';
+  }
+
   function bookCSS(theme) {
     var t = THEMES[theme] || THEMES.desert;
     return [
-      '@page{size:A5;margin:18mm 16mm 20mm;background:' + t.page + ';',
-      '@bottom-center{content:counter(page);color:' + t.muted + ';font-size:11pt}}',
-      '@page :first{@bottom-center{content:none}}',
+      '@page{size:A5;margin:18mm 16mm 20mm;background:' + t.page + '}',
+      '.pnum{display:none}',
       'body{font-family:"Noto Naskh Arabic","Traditional Arabic",serif;background:' + t.page + ';color:' + t.ink + ';font-size:1.22rem;line-height:2.05;text-align:justify;margin:0;padding:1.2rem 1.1rem 3rem}',
       '.cover{text-align:center;padding-top:8vh}',
       '.frame{border:2.5px solid ' + t.frame + ';outline:1px solid ' + t.gold + ';outline-offset:6px;padding:2.2rem 1rem}',
@@ -189,7 +231,8 @@
       /* شاشة فقط: غلاف مستقل بارتفاع الشاشة وفهرس مستقل بعده (الطباعة لا تتأثر) */
       '@media screen{.cover{min-height:calc(100vh - 5.5rem);display:flex;flex-direction:column;justify-content:center;padding:1rem 0 2rem}' +
       '.toc{margin-top:2.5rem;padding-top:2rem;border-top:1px solid ' + t.gold + '}' +
-      'img{max-width:100%}}'
+      'img{max-width:100%}}',
+      printCSS()
     ].join('\n');
   }
 
@@ -276,7 +319,11 @@
         : '') + blocks + '\n<div class="end">❁ ❁ ❁</div>';
       if (c.style || c.titleStyle)
         return '<section class="writer-chapter" id="ch' + (i + 1) + '"' +
-          chapterStyleAttr(c) + '>' + head + '</section>';
+          chapterStyleAttr(c) + '>' + head +
+          /* رقم الصفحة تحتها في PDF كما في القارئ (مخفي على الشاشة،
+             والقارئ يضع رقمه بنفسه) */
+          (book.writer ? '<div class="pnum">' + toArabicDigits(i + 1) + '</div>' : '') +
+          '</section>';
       return head;
     }).join('\n');
     /* كتب الكاتب: لا حرف أول مميز، وعنوان الصفحة وشعرها بلون
@@ -294,7 +341,8 @@
       : '';
     return '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<title>' + esc(book.title) + '</title><style>' + bookCSS(theme) + writerCSS + '</style></head><body>' +
+      '<title>' + esc(book.title) + '</title><style>' + bookCSS(theme) + writerCSS + '</style></head>' +
+      '<body' + (book.writer ? ' class="writer"' : '') + '>' +
       '<div class="cover"><div class="frame">' +
       '<div class="kicker">' + esc(book.kicker) + '</div>' +
       '<h1' + (book.titleStyle ? ' class="wtitle"' + titleVars(book.titleStyle, '--wtc', '--wts') : '') + '>' + esc(book.title) + '</h1>' +
@@ -305,6 +353,53 @@
       '</div></div>' +
       '<div class="toc"><h2>الفهرس<span class="orn">✦ ✦ ✦</span></h2><ol>' + toc + '</ol></div>' +
       body + '</body></html>';
+  }
+
+  /* HTML جاهز لحفظ PDF كالتنضيد (1.22): قواعد الطباعة نفسها تُحقن
+     فوق أي نسخة قديمة (كتاب كاتب منضّد قبل 1.22 بلا body.writer ولا
+     أرقام صفحات يتصلح عند التصدير)، وسكربت ملاءمة يفرض تخطيط
+     الطباعة بالمليمتر على الشاشة قبل الطباعة فيقيس كل صفحة
+     ويصغّر محتواها الأطول حتى يدخل كله في صفحتها بلا قصّ حرف أو
+     صورة وبلا فيض لصفحة فارغة، كما يفعل القارئ على الشاشة. */
+  function printFitHTML(html) {
+    if (String(html).indexOf('writer-chapter') < 0) return html;
+    var fitRules = PRINT_RULES.map(function (r) {
+      return r[0].split(',').map(function (sel) {
+        return 'html.printfit ' + sel.trim();
+      }).join(',') + '{' + r[1] + '}';
+    }).join('\n');
+    var inject = '<style>' + printCSS() + '\n' + fitRules + '</style>' +
+      '<script>(function(){' +
+      'document.body.classList.add("writer");' +
+      'var secs=document.querySelectorAll("section.writer-chapter");' +
+      'for(var i=0;i<secs.length;i++){if(!secs[i].querySelector(".pnum")){' +
+      'var n=document.createElement("div");n.className="pnum";' +
+      'n.textContent=String(i+1).replace(/[0-9]/g,function(d){return "٠١٢٣٤٥٦٧٨٩"[+d];});' +
+      'secs[i].appendChild(n);}}' +
+      'function fit(){document.documentElement.classList.add("printfit");' +
+      'document.querySelectorAll(".cover,.toc,section.writer-chapter").forEach(function(el){' +
+      'var wrap=el.querySelector(":scope > .pfit");' +
+      'if(!wrap){wrap=document.createElement("div");wrap.className="pfit";' +
+      'Array.prototype.slice.call(el.childNodes).forEach(function(nd){' +
+      'if(!(nd.classList&&nd.classList.contains("pnum")))wrap.appendChild(nd);});' +
+      'el.insertBefore(wrap,el.firstChild);}' +
+      'wrap.querySelectorAll("img").forEach(function(im){im.style.maxHeight="none";});' +
+      'wrap.style.transform="none";' +
+      'var cs=getComputedStyle(el);' +
+      'var availH=el.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-28;' +
+      'var availW=el.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);' +
+      'if(availH<=0||availW<=0||!wrap.scrollHeight)return;' +
+      'var s=Math.min(1,availH/wrap.scrollHeight,availW/wrap.scrollWidth);' +
+      'wrap.style.transformOrigin="top center";' +
+      'wrap.style.transform=s<1?"scale("+s+")":"";' +
+      'el.setAttribute("data-printfit",s);});}' +
+      'fit();window.addEventListener("load",fit);' +
+      'window.addEventListener("beforeprint",fit);})();<\/script>';
+    return String(html).replace('</body>', inject + '</body>');
+  }
+  function printBookHTML(book, theme) {
+    var html = renderBookHTML(book, theme);
+    return book.writer ? printFitHTML(html) : html;
   }
 
   /* نص عادي من الكتاب (للمشاركة والقراءة الصوتية والتصحيح) */
@@ -327,6 +422,7 @@
     THEMES: THEMES, esc: esc, cleanPunctuation: cleanPunctuation,
     toArabicDigits: toArabicDigits, parseText: parseText,
     renderBookHTML: renderBookHTML, bookCSS: bookCSS, bookToText: bookToText,
+    printBookHTML: printBookHTML, printFitHTML: printFitHTML,
     headingOf: headingOf, hadithOf: hadithOf, isVerseLine: isVerseLine,
     renderInline: renderInline, isValidUrl: isValidUrl
   };
