@@ -257,7 +257,7 @@
       var w = img.size === 'small' ? '45%' : img.size === 'medium' ? '70%' : '100%';
       return '<figure style="text-align:center;margin:1rem 0"><img src="' + img.data + '" ' +
         'style="width:' + w + ';max-width:100%;border-radius:10px;border:1px solid #c9a227" alt=""/>' +
-        (img.caption ? '<figcaption style="font-size:.9em;color:#8a6d4a;margin-top:.4rem">' + esc(img.caption) + '</figcaption>' : '') +
+        (img.caption ? '<figcaption style="font-size:.9em;color:#8a6d4a;margin-top:.4rem;white-space:pre-line">' + esc(img.caption) + '</figcaption>' : '') +
         '</figure>';
     }
     if (b.type === 'verse') {

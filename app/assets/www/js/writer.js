@@ -229,15 +229,21 @@
   $('wrAddPage').onclick = function () {
     if (!cur) return;
     syncFromForm(); /* محتوى الصفحة الحالية يُحفظ فيها هي أولًا */
-    cur.pages.splice(pageIdx + 1, 0, { title: '', text: '', style: pageStyle(),
-      titleStyle: cur.pages[pageIdx].titleStyle
-        ? Object.assign({}, cur.pages[pageIdx].titleStyle) : null }); /* تبدأ بمظهر الحالية ثم تستقل */
-    pageIdx++;
+    /* الصفحة الجديدة تُلحق بآخر الكتاب دائمًا (1.28): كانت تُدخل
+       بعد الحالية، فمن أضاف وهو في الأولى انتقلت صفحته إلى
+       الثانية ولم يجدها في آخر كتابه بعد التنضيد كما يتوقع.
+       تبدأ بمظهر آخر صفحة ثم تستقل بألوانها وحجمها */
+    var last = cur.pages[cur.pages.length - 1];
+    cur.pages.push({ title: '', text: '',
+      style: Object.assign({}, cur.style, last.style || {}),
+      titleStyle: last.titleStyle ? Object.assign({}, last.titleStyle) : null });
+    pageIdx = cur.pages.length - 1;
     /* بلا autosave قبل العرض: مزامنتها تكتب محرر الصفحة السابقة
        فوق الصفحة الجديدة الفارغة فتظهر نسخة منها لا صفحة مستقلة */
     cur.updated = Date.now(); persist(); renderDrafts(); renderPage();
     $('wrSaved').textContent = 'حُفظت المسودة تلقائيًا في هاتفك ✓';
-    A.toast('أُضيفت صفحة جديدة فارغة');
+    A.toast('أُضيفت صفحة جديدة في آخر الكتاب: الصفحة ' +
+      E.toArabicDigits(pageIdx + 1) + ' من ' + E.toArabicDigits(cur.pages.length));
   };
   $('wrDelPage').onclick = function () {
     if (!cur) return;
@@ -457,7 +463,10 @@
       var img = cur.images[id] || {};
       return '<div class="card">' +
         '<label class="f" style="margin-right:0">تعليق تحت الصورة (اختياري)</label>' +
-        '<input type="text" data-cap="' + id + '" value="' + E.esc(img.caption || '') + '" style="width:100%;margin:0" placeholder="تعليق الصورة">' +
+        /* حقل تعليق كبير متعدد الأسطر (1.28): كان سطرًا واحدًا صغيرًا
+           يضيق بالكتابة والقراءة، فصار مربعًا واسعًا بخط أوضح */
+        '<textarea data-cap="' + id + '" class="wr-caption" rows="4" placeholder="تعليق الصورة">' +
+        E.esc(img.caption || '') + '</textarea>' +
         '<label class="f" style="margin-right:0">الحجم</label>' +
         '<select data-size="' + id + '" style="width:100%;margin:0">' +
         '<option value="small"' + (img.size === 'small' ? ' selected' : '') + '>صغير</option>' +

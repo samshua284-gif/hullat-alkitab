@@ -176,6 +176,10 @@ input[type=range]{width:calc(100% - 32px);margin:6px 16px;accent-color:var(--acc
 .wr-figbar button:active{background:var(--gold);color:#fff}
 #wrPage a.wr-link{color:#0f5e5c;text-decoration:underline;cursor:pointer}
 #wrImages .card{margin:10px 16px}
+/* 1.28: حقل تعليق الصورة كبير متعدد الأسطر مريح للكتابة والقراءة */
+#wrImages textarea.wr-caption{width:100%;margin:0;min-height:128px;box-sizing:border-box;
+  font-family:inherit;font-size:19px;line-height:1.9;padding:14px;resize:vertical}
+#wrPage figure.wr-fig figcaption{white-space:pre-line}
 .wr-draft-del{margin-top:8px}
 button:disabled{opacity:.45}
 
