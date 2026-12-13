@@ -1083,7 +1083,25 @@
       'border-top:1px solid ' + t.gold + '}' +
       '#bookBody ul.toc,#bookBody .toc ol{padding:0;margin:0 0 2rem}' +
       '#bookBody .orn,#bookBody .num,#bookBody .kicker{color:' + t.gold + ' !important}' +
-      '#bookBody img{max-width:100%}';
+      '#bookBody img{max-width:100%}' + writerOverride();
+  }
+  /* كتاب الكاتب في القارئ: لون صفحته وحجمها وخطها كما اختارها،
+     لا يستبدلها قالب القراءة، ولا حرف أول مميز. الليلي والأبيض
+     والأسود اختيار صريح منه فيبقيان قادرين على قلب الألوان */
+  function writerOverride() {
+    if (!cur || !cur.html) return '';
+    var isWriter = cur.html.indexOf('writer-chapter') >= 0 ||
+      cur.html.indexOf('من تأليف الكاتب') >= 0;
+    if (!isWriter) return '';
+    var css = '#bookBody p.first::first-letter{font-size:inherit !important;' +
+      'color:inherit !important;font-weight:inherit !important}';
+    if (settings.readTheme === 'night' || settings.colorMode === 'bw')
+      return css + '#bookBody section.writer-chapter{background:transparent !important;' +
+        'color:inherit !important}';
+    return css +
+      '#bookBody section.writer-chapter h2{color:inherit !important}' +
+      '#bookBody section.writer-chapter .verse{color:inherit !important}' +
+      '#bookBody section.writer-chapter .end{color:inherit !important}';
   }
   function refreshReaderStyle() {
     var st = $('bookBody').querySelector('style');

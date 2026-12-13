@@ -229,6 +229,17 @@
     return '<p' + (isFirst ? ' class="first"' : '') + '>' + renderInline(b.text) + '</p>';
   }
 
+  /* نمط صفحة الكاتب كما اختاره تمامًا: خط وحجم ولون وخلفية،
+     مضمّنًا في قسم الفصل نفسه فيصل القارئ وPDF معًا ولا يستبدله
+     لون القالب (كان يُطبق على العنوان وحده في PDF ولا يصل القارئ) */
+  function chapterStyleAttr(c) {
+    if (!c.style) return '';
+    var s = c.style;
+    return ' style="font-family:' + esc(s.font) +
+      ';font-size:' + (s.size / 16) + 'rem;color:' + esc(s.color) +
+      ';background:' + esc(s.bg) + ';padding:1rem;border-radius:12px"';
+  }
+
   /* HTML كامل للكتاب: غلاف + فهرس + فصول */
   function renderBookHTML(book, theme) {
     theme = theme || 'desert';
@@ -237,12 +248,24 @@
     }).join('');
     var body = book.chapters.map(function (c, i) {
       var blocks = c.blocks.map(function (b, j) { return renderBlock(b, j === 0, book.images); }).join('\n');
-      return '<h2 class="ch" id="ch' + (i + 1) + '">' + esc(c.title) +
+      var head = '<h2 class="ch"' + (c.style ? '' : ' id="ch' + (i + 1) + '"') + '>' + esc(c.title) +
         '<span class="orn">✦ ✦ ✦</span></h2>\n' + blocks + '\n<div class="end">❁ ❁ ❁</div>';
+      if (c.style)
+        return '<section class="writer-chapter" id="ch' + (i + 1) + '"' +
+          chapterStyleAttr(c) + '>' + head + '</section>';
+      return head;
     }).join('\n');
+    /* كتب الكاتب: لا حرف أول مميز، وعنوان الصفحة وشعرها بلون
+       الكاتب المختار لا بلون القالب */
+    var writerCSS = book.writer
+      ? '\np.first::first-letter{font-size:inherit;color:inherit;font-weight:inherit}' +
+        '\n.writer-chapter h2.ch{color:inherit}' +
+        '\n.writer-chapter .verse{color:inherit}' +
+        '\n.writer-chapter .end{color:inherit}'
+      : '';
     return '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-      '<title>' + esc(book.title) + '</title><style>' + bookCSS(theme) + '</style></head><body>' +
+      '<title>' + esc(book.title) + '</title><style>' + bookCSS(theme) + writerCSS + '</style></head><body>' +
       '<div class="cover"><div class="frame">' +
       '<div class="kicker">' + esc(book.kicker) + '</div>' +
       '<h1>' + esc(book.title) + '</h1>' +

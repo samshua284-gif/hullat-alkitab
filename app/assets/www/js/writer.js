@@ -228,6 +228,7 @@
         style: Object.assign({}, cur.style, p.style || {}) }; /* كل صفحة بنمطها المستقل */
     }).filter(function (c) { return c.blocks.length; });
     return {
+      writer: true, /* كتاب كاتب: أنماط صفحاته كما اختارها، بلا حرف أول مميز */
       title: cur.title || 'كتاب بلا عنوان', author: cur.author, images: cur.images || {},
       kicker: 'من تأليف الكاتب', note: 'نُسخة مُنضَّدة بحُلّة الكتاب',
       chapters: chapters.length ? chapters : [{ title: 'الصفحة ١', blocks: [{ type: 'p', text: '' }] }]
@@ -239,13 +240,8 @@
     var st = cur.style;
     var extra = '<style>body{font-family:' + st.font + ';font-size:' + (st.size / 16) + 'rem;' +
       'color:' + st.color + ';background:' + st.bg + '}</style>';
-    // أنماط الصفحات الخاصة
-    book.chapters.forEach(function (c, i) {
-      if (!c.style) return;
-      extra += '<style>#ch' + (i + 1) + '{font-family:' + c.style.font +
-        ';font-size:' + (c.style.size / 16) + 'rem;color:' + c.style.color +
-        ';background:' + c.style.bg + ';padding:1rem;border-radius:12px}</style>';
-    });
+    /* أنماط الصفحات الخاصة مضمّنة في أقسام فصولها من المحرك نفسه؛
+       كانت هنا قواعد #ch تصل العنوان وحده فتظهر الفقرات بلون القالب */
     return html.replace('</head>', extra + '</head>');
   }
   $('wrTypeset').onclick = function () {
