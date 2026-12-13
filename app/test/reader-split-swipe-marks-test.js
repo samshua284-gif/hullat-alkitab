@@ -128,10 +128,10 @@ const swipe = (w, stage, dx, dy) => {
   ok(settings().readTheme === 'night' && settings().theme === 'desert', 'حفظ منفصل في قارئ PDF');
   d.getElementById('pdfNight').click();
   // نقرة تخفي الأشرطة ولا تقلّب
-  swipe(w, stage, 2, 2); await sleep(30);
+  swipe(w, stage, 2, 2); await sleep(500); /* مهلة النقرة المزدوجة 1.9 */
   ok(d.getElementById('view-pdf').classList.contains('immersive') && badge().includes('٢'),
      'نقرة أخفت الأشرطة دون تقليب');
-  swipe(w, stage, 2, 2); await sleep(30);
+  swipe(w, stage, 2, 2); await sleep(500); /* مهلة النقرة المزدوجة 1.9 */
   ok(!d.getElementById('view-pdf').classList.contains('immersive'), 'نقرة ثانية أعادت الأشرطة');
   // وهي مكبّرة: التمرير لا يقلّب
   const pinchStart = new w.Event('touchstart');

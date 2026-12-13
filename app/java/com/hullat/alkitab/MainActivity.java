@@ -12,10 +12,12 @@ import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
@@ -892,18 +894,36 @@ public class MainActivity extends Activity {
             }
         }
 
+        /* منتقي صور النظام يفتح الاستوديو (معرض الصور) مباشرة لا مدير
+           الملفات (أمر Hilal في 1.9): Photo Picker في أندرويد 13 فأحدث،
+           وACTION_PICK على صور MediaStore فيما دونها. بلا أي إذن:
+           النظام يمنح قراءة الصور المختارة فقط. */
+        private Intent photoPickerIntent(boolean multiple) {
+            Intent i;
+            if (Build.VERSION.SDK_INT >= 33) {
+                i = new Intent(MediaStore.ACTION_PICK_IMAGES);
+                i.setType("image/*");
+                if (multiple)
+                    i.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 100);
+            } else {
+                i = new Intent(Intent.ACTION_PICK,
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                i.setType("image/*");
+                if (multiple)
+                    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            }
+            return i;
+        }
+
         @JavascriptInterface public void pickImage(String cb) {
             pendingImageCb = cb;
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            i.setType("image/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+            Intent i = photoPickerIntent(false);
             ui.post(() -> startActivityForResult(i, 43));
         }
 
         @JavascriptInterface public void pickImagesOcr(String cb) {
             pendingOcrCb = cb;
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            i.setType("image/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            Intent i = photoPickerIntent(true);
             ui.post(() -> startActivityForResult(i, 42));
         }
 

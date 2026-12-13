@@ -108,9 +108,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const e = new w.Event('touchend'); e.changedTouches = [t]; e.touches = []; e.timeStamp = 1100;
     stage.dispatchEvent(s); stage.dispatchEvent(e);
   };
-  tap();
+  tap(); await sleep(500); /* مهلة تمييز النقرة المزدوجة في 1.9 */
   ok(d.getElementById('view-pdf').classList.contains('immersive'), 'نقرة أخفت الأشرطة');
-  tap();
+  tap(); await sleep(500);
   ok(!d.getElementById('view-pdf').classList.contains('immersive'), 'نقرة ثانية أعادتها');
 
   // تحويل: تنبيه واستئناف من 21/248 ثم تقدم وإلغاء

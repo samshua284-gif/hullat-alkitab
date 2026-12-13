@@ -1,5 +1,5 @@
-/* اختبار 1.8: منع تحديد الواجهة شاملًا، ملء صفحة PDF ارتفاع الشاشة مع
-   سحب الفائض عرضًا والتقليب عند الطرف، ونسخ نص الصفحة بـ OCR */
+/* اختبار 1.8 محدّثًا في 1.9: منع تحديد الواجهة شاملًا، صفحة PDF كاملة
+   العرض بلا إخفاء كتابة، ونسخ نص الصفحة بـ OCR */
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require(process.env.HOME + '/workspace/hullat-alkitab-app/deps/node_modules/jsdom');
@@ -63,37 +63,31 @@ const drag = (w, stage, dx) => {
      'حقول الكتابة وورقة نسخ نص الصفحة قابلة للتحديد');
 
   // 2) صفحة بهوامش كصفحة لقطته بعد القصّ: 913×1459 على شاشة 390×844
+  //    1.9: كاملة العرض بلا إخفاء كتابة (حذف ملء الارتفاع بأمر Hilal)
   const { w, calls } = boot(913, 1459);
   const d = w.document;
   const badge = () => d.getElementById('pdfBadge').textContent;
   const img = () => d.getElementById('pdfImg');
   d.getElementById('importBookBtn').click(); await sleep(60);
   ok(d.getElementById('view-pdf').classList.contains('on'), 'قارئ PDF فُتح');
-  ok(img().style.height === '844px' && img().style.top === '0px',
-     'الصفحة تملأ ارتفاع الشاشة كاملًا بلا فراغ علوي/سفلي: ' + img().style.height);
-  const expectW = Math.round(844 * 913 / 1459); // 528
-  ok(img().style.width === expectW + 'px', 'العرض بنسبة أبعاد الصفحة مكبّرًا: ' + img().style.width);
-  ok(img().style.left === (390 - expectW) + 'px',
-     'البدء من يمين الصفحة (أول السطر العربي) والفائض يسارًا للسحب: ' + img().style.left);
+  const expectH = Math.round(390 * 1459 / 913); // 623
+  ok(img().style.width === '390px' && img().style.left === '0px',
+     'الصفحة كاملة العرض من أول السطر لآخره بلا إخفاء: ' + img().style.width);
+  ok(img().style.height === expectH + 'px' &&
+     img().style.top === Math.round((844 - expectH) / 2) + 'px',
+     'الارتفاع بنسبة الأبعاد ومتوسطة عموديًا: ' + img().style.height);
   const cur = () => w.HullatApp.getPdfCur();
-  ok(cur().overflow === true, 'الفائض عرضًا معروف فيُسحب ولا يُقصّ حرف');
+  ok(cur().overflow === false, 'لا فائض مخفي في الحجم الطبيعي');
   const stage = d.getElementById('pdfStage');
-  drag(w, stage, 100); await sleep(30);
-  ok(cur().panX === 390 - expectW + 100 && badge().includes('١'),
-     'سحب يمينًا حرّك الصفحة داخل عرضها دون تقليب: panX=' + cur().panX);
-  drag(w, stage, 100); await sleep(30);
-  ok(cur().panX === 0 && badge().includes('١'),
-     'بلغ الطرف الأيسر (نهاية الأسطر) وما زال في الصفحة نفسها');
   drag(w, stage, 100); await sleep(60);
-  ok(badge().includes('٢') && cur().panX === 390 - expectW,
-     'سحب أبعد عند الطرف قلّب للصفحة التالية وعاد لبداية أسطرها');
+  ok(badge().includes('٢'), 'تمرير يمينًا بالحجم الطبيعي قلّب للتالية مباشرة');
   drag(w, stage, -100); await sleep(60);
-  ok(badge().includes('١'), 'سحب يسارًا عند الطرف الأيمن رجع للسابقة');
-  // نقرة تخفي الأشرطة ولا تقلّب
-  drag(w, stage, 2); await sleep(30);
+  ok(badge().includes('١'), 'تمرير يسارًا رجع للسابقة');
+  // نقرة تخفي الأشرطة ولا تقلّب (بعد مهلة تمييز النقرة المزدوجة)
+  drag(w, stage, 2); await sleep(500);
   ok(d.getElementById('view-pdf').classList.contains('immersive') && badge().includes('١'),
      'نقرة أخفت الأشرطة دون تقليب');
-  drag(w, stage, 2); await sleep(30);
+  drag(w, stage, 2); await sleep(500);
 
   // ورقة العلامات: نصّها داخل .sheet غير القابلة للتحديد (CSS أعلاه)
   d.getElementById('pdfMark').click(); await sleep(20);

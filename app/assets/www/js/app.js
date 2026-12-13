@@ -296,7 +296,7 @@
   }
   function loadPdfPage(page) {
     if (!pdfCur) return;
-    /* عرض رسم أعلى لأن الصفحة ستملأ ارتفاع الشاشة مكبّرة، فتبقى الحروف حادة */
+    /* عرض رسم أعلى حتى تبقى الحروف حادة وهي مكبّرة بالقرصة */
     var width = Math.round(Math.min(2200, Math.max(720,
       (window.innerWidth || 400) * 2, (window.innerHeight || 700) * 1.4)));
     if (!bridgeCall('pdfPage', [pdfCur.id, page, width], function (ok, payload) {
@@ -313,11 +313,11 @@
       savePdfProgress();
     })) { toast('قراءة PDF متاحة في تطبيق الهاتف'); }
   }
-  /* ملء الشاشة بتكبير الصفحة: الارتفاع كاملًا بلا فراغ علوي/سفلي،
-     والعرض بنسبة أبعادها؛ الفائض عرضًا لا يُقصّ بل يُسحب يمينًا/يسارًا،
-     ويبدأ العرض من يمين الصفحة (أول السطر العربي). قصّ الهوامش وحده
-     لم يكن يكفي: object-fit:contain كان يلائم الصفحة كلها داخل شاشة
-     أطول منها نسبةً فيبقى الفراغ الأسود فوقها وتحتها. */
+  /* الصفحة كاملة العرض بلا إخفاء كتابة (أمر Hilal في 1.9 بعد أن أخفى
+     ملء الارتفاع أطراف الأسطر): العرض كاملًا من أول السطر لآخره، وإن
+     كانت الصفحة أطول نسبةً من الشاشة لُوئم ارتفاعها حتى تظهر كلها.
+     قصّ الهوامش البيضاء في الجسر باقٍ فلا فراغ زائد حول المتن.
+     التكبير والتصغير بالقرصة فوق هذا الحجم الطبيعي. */
   function layoutPdfImg(resetPan) {
     if (!pdfCur) return;
     var stage = $('pdfStage'), img = $('pdfImg');
@@ -325,25 +325,34 @@
     var H = stage.clientHeight || window.innerHeight || 700;
     pdfCur.stageW = W; pdfCur.stageH = H;
     if (pdfCur.aspect > 0) {
-      pdfCur.imgH = H;
-      pdfCur.imgW = Math.round(H * pdfCur.aspect);
-    } else { /* أبعاد غير معروفة (جسر قديم): ملاءمة المسرح كما كانت */
-      pdfCur.imgW = W; pdfCur.imgH = H;
-    }
-    pdfCur.overflow = pdfCur.imgW > W + 1;
-    if (resetPan || pdfCur.panX == null)
-      pdfCur.panX = pdfCur.overflow ? (W - pdfCur.imgW) : Math.round((W - pdfCur.imgW) / 2);
-    pdfCur.panX = pdfCur.overflow
-      ? Math.min(0, Math.max(W - pdfCur.imgW, pdfCur.panX))
-      : Math.round((W - pdfCur.imgW) / 2);
+      pdfCur.imgW = W;
+      pdfCur.imgH = Math.round(W / pdfCur.aspect);
+      if (pdfCur.imgH > H) { pdfCur.imgH = H; pdfCur.imgW = Math.round(H * pdfCur.aspect); }
+    } else { pdfCur.imgW = W; pdfCur.imgH = H; }
+    pdfCur.overflow = false; /* لا فائض مخفي في الحجم الطبيعي أبدًا */
+    pdfCur.panX = Math.round((W - pdfCur.imgW) / 2);
+    pdfCur.panY = Math.round((H - pdfCur.imgH) / 2);
     img.style.width = pdfCur.imgW + 'px';
     img.style.height = pdfCur.imgH + 'px';
-    img.style.left = Math.round(pdfCur.panX) + 'px';
-    img.style.top = '0px';
+    img.style.left = pdfCur.panX + 'px';
+    img.style.top = pdfCur.panY + 'px';
     var hint = $('pdfHint');
-    if (hint) hint.textContent = pdfCur.overflow
-      ? 'اسحب يمينًا ويسارًا لقراءة عرض الصفحة، وعند طرفها اسحب للتقليب'
-      : 'مرّر يمينًا للصفحة التالية، ويسارًا للسابقة';
+    if (hint) hint.textContent =
+      'مرّر يمينًا للصفحة التالية ويسارًا للسابقة، وقرّص بإصبعين للتكبير والتصغير';
+    clampPdfPan();
+    applyPdfTransform();
+  }
+  /* حدود سحب الصفحة وهي مكبّرة: لا تبتعد حتى يضيع المتن عن الشاشة */
+  function clampPdfPan() {
+    if (!pdfCur) return;
+    var mx = Math.max(0, (pdfCur.imgW * pdfCur.scale - pdfCur.stageW) / 2);
+    var my = Math.max(0, (pdfCur.imgH * pdfCur.scale - pdfCur.stageH) / 2);
+    pdfCur.tx = Math.min(mx, Math.max(-mx, pdfCur.tx || 0));
+    pdfCur.ty = Math.min(my, Math.max(-my, pdfCur.ty || 0));
+  }
+  function resetPdfZoom() {
+    if (!pdfCur) return;
+    pdfCur.scale = 1; pdfCur.tx = 0; pdfCur.ty = 0;
     applyPdfTransform();
   }
   window.addEventListener('resize', function () {
@@ -460,58 +469,62 @@
         });
     })) toast('نسخ نص الصفحة متاح في تطبيق الهاتف');
   };
-  /* سحب صفحات PDF وتقليبها: الصفحة مالئة الارتفاع وفائضة عرضًا تُسحب
-     يمينًا/يسارًا لقراءة عرضها كاملًا دون قصّ حرف، فإذا بلغت طرفها
-     ومرّرت أبعد قلّبت الصفحة (يمينًا التالية ويسارًا السابقة، ويلفّ بعد
-     الأخيرة إلى الأولى). بلا فائض: التمرير يقلّب مباشرة كما كان.
-     لا تقليب وهي مكبّرة بالقرصة (السحب للتحريك)، والنقرة تخفي الأشرطة. */
-  var pdfSwipe = null;
+  /* تقليب صفحات PDF بالتمرير وهي بحجمها الطبيعي: يمينًا التالية ويسارًا
+     السابقة ويلفّ بعد الأخيرة للأولى. وهي مكبّرة أو مصغّرة السحب
+     لتحريك الصفحة لا للتقليب. نقرة تخفي الأشرطة، ونقرة مزدوجة تبدّل
+     بين الحجم الطبيعي وتكبير معتدل عند موضع النقر. */
+  var pdfSwipe = null, pdfLastTap = null, pdfTapTimer = null;
   $('pdfStage').addEventListener('touchstart', function (ev) {
     pdfSwipe = (ev.touches.length === 1 && pdfCur)
       ? { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX,
-          y: ev.touches[0].clientY, scale: pdfCur.scale, panX: pdfCur.panX || 0 }
+          y: ev.touches[0].clientY, scale: pdfCur.scale }
       : null;
   }, { passive: true });
   $('pdfStage').addEventListener('touchmove', function (ev) {
-    if (!pdfSwipe || !pdfCur || pdfSwipe.scale > 1 || ev.touches.length !== 1) return;
+    if (!pdfSwipe || !pdfCur || pdfSwipe.scale !== 1 || ev.touches.length !== 1) return;
     var dx = ev.touches[0].clientX - pdfSwipe.x;
     var dy = ev.touches[0].clientY - pdfSwipe.y;
     if (Math.abs(dx) > Math.abs(dy)) {
       if (ev.cancelable) ev.preventDefault();
-      if (pdfCur.overflow) {
-        /* السحب يحرّك الصفحة نفسها ضمن حدّي طرفيها */
-        pdfCur.panX = Math.min(0, Math.max(pdfCur.stageW - pdfCur.imgW, pdfSwipe.panX + dx));
-        $('pdfImg').style.left = Math.round(pdfCur.panX) + 'px';
-      } else {
-        /* إزاحة خفيفة تتبع الإصبع حتى يظهر اتجاه التقليب */
-        $('pdfImg').style.left = Math.round(pdfCur.panX + dx * 0.35) + 'px';
-      }
+      /* إزاحة خفيفة تتبع الإصبع حتى يظهر اتجاه التقليب */
+      $('pdfImg').style.left = Math.round(pdfCur.panX + dx * 0.35) + 'px';
     }
   }, { passive: false });
   $('pdfStage').addEventListener('touchend', function (ev) {
     if (!pdfSwipe || !pdfCur) { pdfSwipe = null; return; }
     var t = ev.changedTouches && ev.changedTouches[0];
-    var dt = (ev.timeStamp || Date.now()) - pdfSwipe.t;
+    var now = ev.timeStamp || Date.now();
+    var dt = now - pdfSwipe.t;
     var dx = t ? t.clientX - pdfSwipe.x : 0;
     var dy = t ? t.clientY - pdfSwipe.y : 0;
-    var wasZoomed = pdfSwipe.scale > 1;
-    var startPan = pdfSwipe.panX;
+    var wasNatural = pdfSwipe.scale === 1;
     pdfSwipe = null;
-    if (wasZoomed) return; /* وهي مكبّرة: السحب للتحريك لا للتقليب */
-    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      if (!pdfCur.overflow) {
-        turnPdfPage(dx > 0 ? 1 : -1); /* يمينًا: التالية، يسارًا: السابقة */
-      } else if (dx > 0 && startPan >= -1) {
-        turnPdfPage(1); /* عند الطرف الأيسر (نهاية الأسطر): يمينًا للتالية */
-      } else if (dx < 0 && startPan <= pdfCur.stageW - pdfCur.imgW + 1) {
-        turnPdfPage(-1); /* عند الطرف الأيمن (بداية الأسطر): يسارًا للسابقة */
+    layoutPdfImg(false); /* ارتداد إزاحة التقليب وتثبيت الموضع */
+    if (wasNatural && Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      turnPdfPage(dx > 0 ? 1 : -1); /* يمينًا: التالية، يسارًا: السابقة */
+    } else if (dt < 350 && Math.max(Math.abs(dx), Math.abs(dy)) < 12 && t) {
+      /* نقرة: إن تلتها نقرة قريبة فهي مزدوجة للتكبير/التصغير، وإلا
+         تخفي الأشرطة بعد مهلة قصيرة حتى لا تتعارض مع المزدوجة */
+      if (pdfLastTap && now - pdfLastTap.t < 380 &&
+          Math.hypot(t.clientX - pdfLastTap.x, t.clientY - pdfLastTap.y) < 60) {
+        pdfLastTap = null;
+        clearTimeout(pdfTapTimer);
+        if (pdfCur.scale !== 1) resetPdfZoom();
+        else {
+          pdfCur.scale = 2;
+          /* التكبير نحو موضع النقر: إزاحة تجعل المنقور قرب وسط الشاشة */
+          pdfCur.tx = (pdfCur.stageW / 2 - t.clientX);
+          pdfCur.ty = (pdfCur.stageH / 2 - t.clientY);
+          clampPdfPan(); applyPdfTransform();
+        }
       } else {
-        layoutPdfImg(false); /* سحب داخل عرض الصفحة: يبقى حيث وصل */
+        pdfLastTap = { t: now, x: t.clientX, y: t.clientY };
+        clearTimeout(pdfTapTimer);
+        pdfTapTimer = setTimeout(function () {
+          pdfLastTap = null;
+          $('view-pdf').classList.toggle('immersive');
+        }, 380);
       }
-    } else {
-      layoutPdfImg(false); /* تثبيت الموضع أو ارتداد إزاحة التقليب */
-      if (dt < 350 && Math.max(Math.abs(dx), Math.abs(dy)) < 12)
-        $('view-pdf').classList.toggle('immersive');
     }
   });
   $('pdfStage').addEventListener('touchcancel', function () {
@@ -728,14 +741,21 @@
   function applyPdfTransform() {
     if (!pdfCur) return;
     $('pdfImg').style.transform = 'translate(' + pdfCur.tx + 'px,' + pdfCur.ty + 'px) scale(' + pdfCur.scale + ')';
+    var chip = $('pdfZoomReset');
+    if (chip) {
+      chip.style.display = pdfCur.scale !== 1 ? 'block' : 'none';
+      chip.textContent = 'الحجم الطبيعي · ' +
+        E.toArabicDigits(Math.round(pdfCur.scale * 100)) + '٪';
+    }
   }
+  $('pdfZoomReset').onclick = resetPdfZoom;
   var pdfTouch = null;
   $('pdfStage').addEventListener('touchstart', function (ev) {
     if (!pdfCur) return;
     if (ev.touches.length === 2) {
       pdfTouch = { mode: 'pinch', dist: touchDist(ev.touches), scale: pdfCur.scale };
       if (ev.cancelable) ev.preventDefault();
-    } else if (ev.touches.length === 1 && pdfCur.scale > 1) {
+    } else if (ev.touches.length === 1 && pdfCur.scale !== 1) {
       pdfTouch = { mode: 'pan', x: ev.touches[0].clientX, y: ev.touches[0].clientY, tx: pdfCur.tx, ty: pdfCur.ty };
     }
   }, { passive: false });
@@ -745,19 +765,20 @@
       if (ev.cancelable) ev.preventDefault();
       var d = touchDist(ev.touches);
       if (pdfTouch.dist > 0 && d > 0)
-        pdfCur.scale = Math.min(4, Math.max(1, pdfTouch.scale * d / pdfTouch.dist));
-      if (pdfCur.scale <= 1) { pdfCur.tx = 0; pdfCur.ty = 0; }
+        pdfCur.scale = Math.min(4, Math.max(0.7, pdfTouch.scale * d / pdfTouch.dist));
+      clampPdfPan();
       applyPdfTransform();
     } else if (pdfTouch.mode === 'pan' && ev.touches.length === 1) {
       if (ev.cancelable) ev.preventDefault();
       pdfCur.tx = pdfTouch.tx + (ev.touches[0].clientX - pdfTouch.x);
       pdfCur.ty = pdfTouch.ty + (ev.touches[0].clientY - pdfTouch.y);
+      clampPdfPan();
       applyPdfTransform();
     }
   }, { passive: false });
   function endPdfTouch(ev) {
     if (pdfTouch && pdfTouch.mode === 'pinch' && (!ev.touches || ev.touches.length < 2)) {
-      if (pdfCur && pdfCur.scale < 1.05) { pdfCur.scale = 1; pdfCur.tx = 0; pdfCur.ty = 0; applyPdfTransform(); }
+      if (pdfCur && pdfCur.scale > 0.95 && pdfCur.scale < 1.05) resetPdfZoom();
       pdfTouch = null;
     } else if (!ev.touches || ev.touches.length === 0) pdfTouch = null;
   }
