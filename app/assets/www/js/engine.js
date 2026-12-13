@@ -339,17 +339,27 @@
         '\n.writer-chapter h2.ch.ptitle{color:var(--ptc);font-size:var(--pts)}' +
         '\n.toc a.toc-ptitle{color:var(--ptc);font-size:var(--pts)}'
       : '';
+    /* غلاف كتاب الكاتب بترتيب Hilal (1.29): عنوان الكتاب أولًا،
+       ثم «من تأليف الكاتب»، وتحتها اسم الكاتب، وبلا «نسخة منضدة
+       بحلة الكتاب» نهائيًا. الكتب التراثية بغلافها المعتاد. */
+    var titleH = '<h1' + (book.titleStyle ? ' class="wtitle"' +
+      titleVars(book.titleStyle, '--wtc', '--wts') : '') + '>' + esc(book.title) + '</h1>';
+    var authorH = book.author ? '<div class="author' +
+      (book.authorStyle ? ' wauthor' : '') + '"' +
+      titleVars(book.authorStyle, '--wac', '--was') + '>' + esc(book.author) + '</div>' : '';
+    var cover = book.writer
+      ? titleH + '<div class="orn">✦ ❁ ✦</div>' +
+        (book.author ? '<div class="kicker">' + esc(book.kicker || 'من تأليف الكاتب') + '</div>' +
+          authorH + '<div class="orn">✦ ❁ ✦</div>' : '')
+      : '<div class="kicker">' + esc(book.kicker) + '</div>' + titleH +
+        '<div class="orn">✦ ❁ ✦</div>' +
+        (authorH ? authorH + '<div class="orn">✦ ❁ ✦</div>' : '') +
+        '<div class="note">' + esc(book.note) + '</div>';
     return '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(book.title) + '</title><style>' + bookCSS(theme) + writerCSS + '</style></head>' +
       '<body' + (book.writer ? ' class="writer"' : '') + '>' +
-      '<div class="cover"><div class="frame">' +
-      '<div class="kicker">' + esc(book.kicker) + '</div>' +
-      '<h1' + (book.titleStyle ? ' class="wtitle"' + titleVars(book.titleStyle, '--wtc', '--wts') : '') + '>' + esc(book.title) + '</h1>' +
-      '<div class="orn">✦ ❁ ✦</div>' +
-      (book.author ? '<div class="author' + (book.authorStyle ? ' wauthor' : '') + '"' +
-        titleVars(book.authorStyle, '--wac', '--was') + '>' + esc(book.author) + '</div><div class="orn">✦ ❁ ✦</div>' : '') +
-      '<div class="note">' + esc(book.note) + '</div>' +
+      '<div class="cover"><div class="frame">' + cover +
       '</div></div>' +
       '<div class="toc"><h2>الفهرس<span class="orn">✦ ✦ ✦</span></h2><ol>' + toc + '</ol></div>' +
       body + '</body></html>';
@@ -371,6 +381,15 @@
     var inject = '<style>' + printCSS() + '\n' + fitRules + '</style>' +
       '<script>(function(){' +
       'document.body.classList.add("writer");' +
+      /* غلاف قديم قبل 1.29 يتصلح عند التصدير: العنوان أولًا ثم
+         «من تأليف الكاتب» ثم اسم الكاتب، و«نسخة منضدة» تُحذف */
+      'var fr=document.querySelector(".cover .frame");' +
+      'if(fr){var nt=fr.querySelector(".note");if(nt)nt.remove();' +
+      'var h1=fr.querySelector("h1"),kk=fr.querySelector(".kicker"),' +
+      'au=fr.querySelector(".author"),orns=fr.querySelectorAll(".orn");' +
+      'if(h1)fr.insertBefore(h1,fr.firstChild);' +
+      'if(kk&&au){fr.insertBefore(kk,au);}' +
+      'if(orns.length&&h1)h1.after(orns[0]);}' +
       'var secs=document.querySelectorAll("section.writer-chapter");' +
       'for(var i=0;i<secs.length;i++){if(!secs[i].querySelector(".pnum")){' +
       'var n=document.createElement("div");n.className="pnum";' +

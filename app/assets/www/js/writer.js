@@ -313,7 +313,7 @@
       title: cur.title || 'كتاب بلا عنوان', author: cur.author, images: cur.images || {},
       titleStyle: Object.assign({}, cur.titleStyle),
       authorStyle: Object.assign({}, cur.authorStyle),
-      kicker: 'من تأليف الكاتب', note: 'نُسخة مُنضَّدة بحُلّة الكتاب',
+      kicker: 'من تأليف الكاتب', note: '' /* بلا «نسخة منضدة» على الغلاف (1.29) */,
       chapters: chapters
     };
   }

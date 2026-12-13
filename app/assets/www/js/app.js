@@ -1338,6 +1338,18 @@
     body.querySelectorAll('.toc li').forEach(function (li) {
       if (/^الصفحة\s*[٠-٩0-9]+$/.test(li.textContent.trim())) li.remove();
     });
+    /* غلاف منضّد قبل 1.29 يتصلح عند الفتح: العنوان أولًا ثم
+       «من تأليف الكاتب» وتحتها اسم الكاتب، و«نسخة منضدة» تُحذف */
+    var frame = body.querySelector('.cover .frame');
+    if (frame) {
+      var note = frame.querySelector('.note');
+      if (note) note.remove();
+      var h1 = frame.querySelector('h1'), kicker = frame.querySelector('.kicker'),
+        author = frame.querySelector('.author'), orns = frame.querySelectorAll('.orn');
+      if (h1) frame.insertBefore(h1, frame.firstChild);
+      if (kicker && author) frame.insertBefore(kicker, author);
+      if (orns.length && h1) h1.after(orns[0]);
+    }
     var children = Array.prototype.slice.call(body.children)
       .filter(function (el) { return el.tagName !== 'STYLE'; });
     if (!children.length) return;
