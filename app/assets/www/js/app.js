@@ -1278,6 +1278,125 @@
     var style = doc.querySelector('style');
     st.textContent = scopeCSS(style ? style.textContent : '') + themeOverride();
   }
+  /* ---------- توسيع النص (1.36) ----------
+     صفحة القصيدة بحجمها الطبيعي فراغ حوافها كبير (لقطة Hilal):
+     زر في الشريط العلوي يكبّر الخط ويمدّد الأبيات والفقرات حتى
+     تتسع لعرض الصفحة، بلا كسر بيت ولا فيض ولا إخلال بتوازن
+     الأبيات: كل كتلة تُقاس أطول أسطرها فيُكبَّر خطها بقياسها
+     (بسقف ١٤٥٪)، وما بقي من فراغ توزّعه المحاذاة المبررة على
+     المسافات بين الكلمات — تمديد عربي لا يقطع وصل الحروف كما
+     يفعل تباعد الحروف. السطر القصير جدًا يبقى متوسطًا حتى لا
+     تتفكك كلماته. الصورة وعنوان الصفحة ورقمها لا تُمسّ،
+     والألوان كما هي، وPDF يبقى طبيعيًا (يُصدَّر من نسخة الكتاب
+     لا من عرض القراءة الموسّع). */
+  function computeWidenScale(natural, avail, cap) {
+    if (!natural || !avail) return 1;
+    var s = (avail * 0.97) / natural;
+    return Math.min(cap || 1.45, Math.max(0.8, s));
+  }
+  function widenBasePx(el) {
+    var px = 0;
+    try { px = parseFloat(window.getComputedStyle(el).fontSize) || 0; } catch (e) {}
+    if (px < 8) px = el.tagName === 'FIGCAPTION' ? settings.font * 0.9 : settings.font;
+    return px;
+  }
+  function measureLineWidth(text, el, basePx) {
+    var probe = document.createElement('span');
+    probe.textContent = text;
+    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;' +
+      'font-size:' + basePx + 'px';
+    try { probe.style.fontFamily = window.getComputedStyle(el).fontFamily; } catch (e) {}
+    $('bookBody').appendChild(probe);
+    var w = probe.offsetWidth || probe.scrollWidth || 0;
+    probe.remove();
+    /* بلا تخطيط (اختبار): تقدير بعرض حرف عربي متوسط */
+    if (!w) w = text.replace(/\s+/g, ' ').trim().length * basePx * 0.42;
+    return w;
+  }
+  function clearWidenText() {
+    var body = $('bookBody');
+    body.classList.remove('widen-text');
+    body.querySelectorAll('[data-widened]').forEach(function (el) {
+      el.style.fontSize = '';
+      delete el.dataset.widened;
+    });
+    body.querySelectorAll('.widen-fill').forEach(function (el) {
+      el.classList.remove('widen-fill');
+    });
+    body.querySelectorAll('figcaption[data-widen-orig]').forEach(function (cap) {
+      cap.textContent = cap.dataset.widenOrig;
+      delete cap.dataset.widenOrig;
+    });
+  }
+  function applyWidenText() {
+    var body = $('bookBody');
+    clearWidenText();
+    syncWidenBtn();
+    if (!settings.widenText || !cur) {
+      if (typeof paged !== 'undefined' && paged) fitPagedPages();
+      return;
+    }
+    body.classList.add('widen-text');
+    body.querySelectorAll('p,.verse,figcaption').forEach(function (el) {
+      if (el.closest('.cover,.toc')) return;
+      var base = widenBasePx(el);
+      var avail = el.clientWidth ||
+        (el.parentElement && el.parentElement.clientWidth) ||
+        body.clientWidth || (window.innerWidth - 72);
+      if (el.tagName === 'P') {
+        /* فقرة متعددة الأسطر: تكبير معتدل ومحاذاة مبررة تملأ العرض */
+        el.style.fontSize = (base * 1.18) + 'px';
+        el.dataset.widened = '1';
+        return;
+      }
+      var lines;
+      if (el.classList.contains('verse')) {
+        lines = Array.prototype.slice.call(el.querySelectorAll('span'));
+      } else {
+        /* قصيدة الكاتب قد تكون كلها في تعليق صورة: أسطرها تُفصل
+           أسطرًا مستقلة ليتسع كل بيت، ويُستعاد نصها عند الإطفاء */
+        var raw = el.textContent;
+        if (raw.indexOf('\n') >= 0 && !el.querySelector('.widen-line')) {
+          el.dataset.widenOrig = raw;
+          el.innerHTML = raw.split('\n').map(function (ln) {
+            return '<span class="widen-line">' + E.esc(ln) + '</span>';
+          }).join('\n');
+        }
+        lines = Array.prototype.slice.call(el.querySelectorAll('.widen-line'));
+        if (!lines.length) lines = [el];
+      }
+      var longest = 0;
+      lines.forEach(function (ln) {
+        var w = measureLineWidth(ln.textContent, el, base);
+        ln._widenNatural = w;
+        if (w > longest) longest = w;
+      });
+      var scale = computeWidenScale(longest, avail, 1.45);
+      el.style.fontSize = (base * scale) + 'px';
+      el.dataset.widened = '1';
+      el.dataset.widenScale = scale;
+      lines.forEach(function (ln) {
+        /* ما بقي من فراغ بعد التكبير توزّعه المحاذاة المبررة بين
+           الكلمات حتى ٩٧٪ من العرض؛ القصير جدًا يبقى متوسطًا */
+        var fill = avail ? (ln._widenNatural * scale) / avail : 0;
+        ln.classList.toggle('widen-fill', fill >= 0.55);
+      });
+    });
+    if (typeof paged !== 'undefined' && paged) fitPagedPages();
+  }
+  function syncWidenBtn() {
+    var b = $('rWiden'); if (!b) return;
+    b.classList.toggle('on', !!settings.widenText);
+    b.setAttribute('aria-pressed', settings.widenText ? 'true' : 'false');
+  }
+  function toggleWidenText() {
+    settings.widenText = !settings.widenText;
+    store.set('settings', settings); /* يُحفظ اختياره */
+    applyWidenText();
+    toast(settings.widenText ?
+      'توسيع النص: الخط أكبر والأبيات تتسع لعرض الصفحة' :
+      'الحجم الطبيعي للنص');
+  }
   function measureRbar() {
     var bar = $('rbar');
     if (bar) document.documentElement.style.setProperty('--rbarh', bar.offsetHeight + 'px');
@@ -1294,7 +1413,9 @@
     var pct = $('fontPct');
     if (pct) pct.textContent = 'حجم الخط: ' + E.toArabicDigits(fontPercent()) + '٪';
     if (save) store.set('settings', settings);
-    if (typeof paged !== 'undefined' && paged) fitPagedPages();
+    /* التوسيع قياسه على حجم الخط: يعاد قياسه بعد تثبيت الحجم */
+    if (save && settings.widenText && cur) applyWidenText();
+    else if (typeof paged !== 'undefined' && paged) fitPagedPages();
     return settings.font;
   }
   var pinch = null, suppressClickUntil = 0, badgeTimer = null;
@@ -1713,7 +1834,9 @@
   });
   /* تدوير الهاتف أو تغيّر ارتفاع الشاشة: إعادة ملاءمة الصفحات */
   window.addEventListener('resize', function () {
-    if (paged && currentView === 'reader') fitPagedPages();
+    /* التوسيع قياسه على عرض الصفحة: يعاد عند التدوير (1.36) */
+    if (settings.widenText && cur && currentView === 'reader') applyWidenText();
+    else if (paged && currentView === 'reader') fitPagedPages();
   });
 
   /* opts.fromStart: الفتح فور التنضيد يبدأ من أول الكتاب (الغلاف
@@ -1740,6 +1863,7 @@
       show('reader');
       applyFontSize(settings.font, false);
       setupPagedReader(); /* كتاب الكاتب صفحات تُقلَّب، وغيره تمريره المعتاد */
+      applyWidenText(); /* اختياره المحفوظ يعمل من أول فتح (1.36) */
       measureRbar();
       bindReaderLinks();
       var p = progress[id];
@@ -1821,6 +1945,7 @@
   }
   $('rNight').onclick = toggleReaderNight;
   $('rBW').onclick = toggleReaderBW;
+  $('rWiden').onclick = toggleWidenText;
 
   /* نقرة على منطقة القراءة تخفي الشريط العلوي، وثانية تعيده */
   $('bookBody').addEventListener('click', function (ev) {
@@ -1828,7 +1953,7 @@
     /* 1.24: أثناء التصحيح نقرة فراغ الصفحة تخفي الشريط العلوي
        وأشرطة النظام وتعيدهما، ونقرة الفقرة لتصحيحها وحدها —
        كان شرط editing يمنع الإخفاء كليًا ما دام التصحيح مفتوحًا */
-    if (editing && ev.target.closest('p,.verse,h2') &&
+    if (editing && ev.target.closest('p,.verse,h2,figcaption') &&
         !ev.target.closest('.toc')) return;
     if (Date.now() < suppressClickUntil) return;
     if ($('sheet').classList.contains('on')) return;
@@ -2048,32 +2173,60 @@
     editing = true;
     $('bookBody').classList.add('editing');
     this.classList.add('on');
-    toast('وضع التصحيح: انقر أي فقرة لتعديلها، والتمرير يقلّب الصفحات');
+    toast('وضع التصحيح: انقر فقرة أو أبياتًا أو تعليق صورة لتعديلها، والتمرير يقلّب الصفحات');
   };
   $('bookBody').addEventListener('click', function (ev) {
     if (!editing) return;
     /* تمريرة تقليب أو سحب انتهى للتو: لا تفتح ورقة التصحيح */
     if (Date.now() < suppressClickUntil) return;
-    var el = ev.target.closest('p,.verse,h2');
+    /* 1.36: تعليق الصورة والأبيات تُصحَّح كنقرة الفقرة — قصيدة
+       الكاتب كلها في تعليق صورة فلا تفتح نقرتها شيئًا (لقطة Hilal) */
+    var el = ev.target.closest('p,.verse,h2,figcaption');
     if (!el || el.closest('.toc')) return;
     clearEditTarget();
     el.classList.add('edit-target');
-    var original = el.textContent.replace(/\s+/g, ' ').trim();
-    openSheet('<h3>تصحيح الفقرة</h3><textarea id="fixText">' + E.esc(original) + '</textarea>' +
+    var isCap = el.tagName === 'FIGCAPTION';
+    var isVerse = el.classList.contains('verse');
+    /* نص التعليق كاملًا بأسطره (أصله قبل فصل التوسيع إن كان
+       مفعّلًا)، والأبيات بيتًا في كل سطر لا سطرًا واحدًا مدمجًا */
+    var original = isCap
+      ? (el.dataset.widenOrig || el.textContent).trim()
+      : isVerse
+        ? Array.prototype.map.call(el.querySelectorAll('span'), function (sp) {
+            return sp.textContent.replace(/\s+/g, ' ').trim();
+          }).filter(Boolean).join('\n')
+        : el.textContent.replace(/\s+/g, ' ').trim();
+    var head = isCap ? 'تصحيح تعليق الصورة' : isVerse ? 'تصحيح الأبيات' : 'تصحيح الفقرة';
+    openSheet('<h3>' + head + '</h3><textarea id="fixText"' +
+      (isCap || isVerse ? ' style="min-height:180px;line-height:1.9"' : '') + '>' +
+      E.esc(original) + '</textarea>' +
       '<div class="row" style="padding:0"><button class="btn" id="fixSave">حفظ التصحيح</button>' +
       '<button class="btn alt" id="fixShare">مشاركة النسخة المصحّحة</button></div>',
       function (sheet) {
         sheet.querySelector('#fixSave').onclick = function () {
           var txt = sheet.querySelector('#fixText').value.trim();
           if (!txt) return;
-          var num = el.querySelector('.num');
-          el.innerHTML = (num ? '<span class="num">' + E.esc(num.textContent) + '</span> ' : '') +
-            E.esc(txt.replace(/^﴿[٠-٩]+﴾\s*/, ''));
+          if (isCap) {
+            /* النص الجديد هو الأصل: لا يعود القديم من ذاكرة التوسيع
+               عند حفظ النسخة، وأسطر التعليق تبقى كما كتبها */
+            delete el.dataset.widenOrig;
+            el.textContent = txt;
+          } else if (isVerse) {
+            el.innerHTML = txt.split('\n').map(function (ln) {
+              return '<span>' + E.esc(ln.trim()) + '</span>';
+            }).join('');
+          } else {
+            var num = el.querySelector('.num');
+            el.innerHTML = (num ? '<span class="num">' + E.esc(num.textContent) + '</span> ' : '') +
+              E.esc(txt.replace(/^﴿[٠-٩]+﴾\s*/, ''));
+          }
           persistOverride();
           closeSheet();
           /* الحفظ ينهي التصحيح: لا ورقة تخرج من نقرة عادية بعده،
-             ولتصحيح آخر يُفتح الوضع من جديد بزر «تصحيح» */
+             ولتصحيح آخر يُفتح الوضع من جديد بزر «تصحيح» (1.25) */
           exitEditMode();
+          /* التوسيع يعاد قياسه على النص المصحّح فيظهر متسعًا */
+          if (settings.widenText) applyWidenText();
           toast('حُفظ التصحيح في نسختك من الكتاب وأُغلق وضع التصحيح');
         };
         sheet.querySelector('#fixShare').onclick = function () {
@@ -2090,6 +2243,20 @@
     clone.querySelectorAll('.wpage-num').forEach(function (s) { s.remove(); });
     clone.querySelectorAll('.edit-target').forEach(function (s) {
       s.classList.remove('edit-target');
+    });
+    /* توسيع النص عرض قراءة فقط: لا يُحفظ في النسخة المصحّحة ولا PDF */
+    clone.classList.remove('widen-text');
+    clone.querySelectorAll('[data-widened]').forEach(function (s) {
+      s.style.fontSize = '';
+      s.removeAttribute('data-widened');
+      s.removeAttribute('data-widen-scale');
+    });
+    clone.querySelectorAll('.widen-fill').forEach(function (s) {
+      s.classList.remove('widen-fill');
+    });
+    clone.querySelectorAll('figcaption[data-widen-orig]').forEach(function (cap) {
+      cap.textContent = cap.getAttribute('data-widen-orig');
+      cap.removeAttribute('data-widen-orig');
     });
     ['.wpage-scale', '.wpage-fit', '.wpage'].forEach(function (sel) {
       clone.querySelectorAll(sel).forEach(function (p) {
@@ -2467,6 +2634,8 @@
     updateMkCount: updateMkCount, setMkText: setMkText,
     layoutPdfImg: layoutPdfImg, getPdfCur: function () { return pdfCur; },
     getPaged: function () { return paged; }, gotoPaged: gotoPaged,
-    fitPagedPages: fitPagedPages, resetPagedZoom: resetPagedZoom
+    fitPagedPages: fitPagedPages, resetPagedZoom: resetPagedZoom,
+    applyWidenText: applyWidenText, toggleWidenText: toggleWidenText,
+    computeWidenScale: computeWidenScale
   };
 })();
