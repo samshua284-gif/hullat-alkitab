@@ -1496,7 +1496,11 @@
   }
   var pagedSwipe = null;
   $('bookBody').addEventListener('touchstart', function (ev) {
-    pagedSwipe = (paged && currentView === 'reader' && !editing &&
+    /* 1.23: التقليب بالتمرير يعمل أثناء وضع التصحيح أيضًا؛ كان
+       معطّلًا بشرط !editing فتجمّدت الصفحة لا يمين ولا يسار ما دام
+       التصحيح مفتوحًا (لقطة Hilal). نقرة الفقرة تصححها والتمريرة
+       تقلّب، وكتم النقرة بعد السحب يمنع فتح ورقة التصحيح خطأً */
+    pagedSwipe = (paged && currentView === 'reader' &&
       ev.touches && ev.touches.length === 1 && !paged.animating)
       ? { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX,
           y: ev.touches[0].clientY, dragging: false, dir: 0, dx: 0,
@@ -1899,10 +1903,14 @@
     editing = !editing;
     $('bookBody').classList.toggle('editing', editing);
     this.classList.toggle('on', editing);
-    toast(editing ? 'وضع التصحيح: انقر أي فقرة لتعديلها' : 'أُغلق وضع التصحيح');
+    /* إغلاق التصحيح يعيد الصفحة لوضعها فورًا: لا سحب معلّق ولا تجميد */
+    if (!editing) { pagedSwipe = null; if (paged) layoutPaged(); }
+    toast(editing ? 'وضع التصحيح: انقر أي فقرة لتعديلها، والتمرير يقلّب الصفحات' : 'أُغلق وضع التصحيح');
   };
   $('bookBody').addEventListener('click', function (ev) {
     if (!editing) return;
+    /* تمريرة تقليب أو سحب انتهى للتو: لا تفتح ورقة التصحيح */
+    if (Date.now() < suppressClickUntil) return;
     var el = ev.target.closest('p,.verse,h2');
     if (!el || el.closest('.toc')) return;
     var original = el.textContent.replace(/\s+/g, ' ').trim();
