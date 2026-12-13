@@ -25,6 +25,10 @@ import android.print.PrintManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.util.Base64;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -56,6 +60,7 @@ public class MainActivity extends Activity {
     private boolean ttsReady = false;
     private String pendingTextCb, pendingOcrCb, pendingImageCb, pendingBookCb, ttsCb;
     private volatile boolean ocrCancelled = false;
+    private boolean immersiveBars = false; // أشرطة النظام مخفية في القراءة الصافية
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle saved) {
@@ -85,6 +90,48 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    /* وضع غامر للقراءة الصافية (1.18): نقرة إخفاء أشرطة التطبيق
+       تخفي معها شريطي النظام العلوي والسفلي، ونقرة الإظهار تعيدهما.
+       تمرير من الحافة يعيدهما مؤقتًا (TRANSIENT) ثم يختفيان وحدهما،
+       وهو عمودي من الحافة فلا يتعارض مع تقليب الصفحات يمينًا/يسارًا.
+       لا نلغي ملاءمة المحتوى لأشرطة النظام، فتتوسع الصفحة عند
+       الإخفاء ولا يحجب الشريط رقمها أو محتواها عند عودته. */
+    private void applyImmersive() {
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = w.getInsetsController();
+            if (c == null) return;
+            int bars = WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars();
+            if (immersiveBars) {
+                c.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                c.hide(bars);
+            } else {
+                c.show(bars);
+            }
+        } else {
+            View decor = w.getDecorView();
+            if (immersiveBars) {
+                decor.setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            } else {
+                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        }
+    }
+
+    /* عودة التركيز (بعد منتقي ملفات/مشاركة) تعيد إخفاء الأشرطة
+       إن كانت القراءة الصافية ما زالت مطلوبة */
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && immersiveBars) applyImmersive();
     }
 
     private void fireTtsCb() {
@@ -737,6 +784,11 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void storeSet(String key, String value) {
             getSharedPreferences("hullat", MODE_PRIVATE).edit().putString(key, value).apply();
+        }
+
+        /* إخفاء/إظهار شريطي النظام مع أشرطة التطبيق في القارئ */
+        @JavascriptInterface public void setImmersive(boolean hide) {
+            ui.post(() -> { immersiveBars = hide; applyImmersive(); });
         }
 
         @JavascriptInterface public String readAsset(String path) {

@@ -89,6 +89,21 @@
 
   /* ---------- التنقل ---------- */
   var currentView = 'home';
+  /* 1.18: أشرطة النظام تتبع أشرطة التطبيق في القارئين — نقرة
+     الإخفاء تخفي شريطي النظام العلوي والسفلي معها (وضع غامر)،
+     ونقرة الإظهار أو الخروج من القارئ تعيدهما. شريط تبويبات
+     التطبيق مخفي في القارئ كله أصلًا في show(). */
+  function syncSystemBars() {
+    var hidden = (currentView === 'reader' &&
+                    $('view-reader').classList.contains('immersive')) ||
+                 (currentView === 'pdf' &&
+                    $('view-pdf').classList.contains('immersive'));
+    if (window.Android && Android.setImmersive) Android.setImmersive(!!hidden);
+  }
+  function toggleImmersive(id) {
+    $(id).classList.toggle('immersive');
+    syncSystemBars();
+  }
   function show(view) {
     currentView = view;
     ['home', 'search', 'make', 'write', 'settings', 'reader', 'pdf'].forEach(function (v) {
@@ -99,6 +114,7 @@
       b.classList.toggle('on', b.dataset.view === view);
     });
     window.scrollTo(0, 0);
+    syncSystemBars();
   }
   document.querySelectorAll('#mainNav button').forEach(function (b) {
     b.onclick = function () { show(b.dataset.view); };
@@ -690,7 +706,7 @@
         clearTimeout(pdfTapTimer);
         pdfTapTimer = setTimeout(function () {
           pdfLastTap = null;
-          $('view-pdf').classList.toggle('immersive');
+          toggleImmersive('view-pdf');
         }, 380);
       }
     }
@@ -1368,7 +1384,10 @@
     pagedSwipe = null;
   });
 
-  function openBook(id) {
+  /* opts.fromStart: الفتح فور التنضيد يبدأ من أول الكتاب (الغلاف
+     ثم الفهرس ثم الصفحة الأولى) لا من موضع قراءة سابق؛ استئناف
+     الموضع يبقى لفتح الكتاب من المكتبة لاحقًا (1.18) */
+  function openBook(id, opts) {
     var meta = allBooks().filter(function (b) { return b.id === id; })[0];
     if (!meta) return;
     if (meta.kind === 'pdf') { openPdfBook(meta); return; }
@@ -1388,7 +1407,11 @@
       measureRbar();
       bindReaderLinks();
       var p = progress[id];
-      if (pendingJump && pendingJump.bookId === id) {
+      if (opts && opts.fromStart) {
+        pendingJump = null;
+        if (paged) { paged.idx = 0; layoutPaged(); }
+        else window.scrollTo(0, 0);
+      } else if (pendingJump && pendingJump.bookId === id) {
         var pj = pendingJump; pendingJump = null;
         if (paged) gotoPaged(Math.round((pj.ratio || 0) * (paged.pages.length - 1)));
         else setTimeout(function () {
@@ -1469,7 +1492,7 @@
     if (ev.target.closest('a,button,input,textarea,select,mark')) return;
     var sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed && String(sel).trim()) return;
-    $('view-reader').classList.toggle('immersive');
+    toggleImmersive('view-reader');
   });
   function saveProgress() {
     if (!cur || currentView !== 'reader') return;
@@ -2004,6 +2027,7 @@
 
   applySettings();
   renderLibrary();
+  syncSystemBars(); /* البدء في المكتبة: أشرطة النظام ظاهرة */
 
   /* واجهة لمحرر الكتابة */
   window.HullatApp = {
