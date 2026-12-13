@@ -72,53 +72,53 @@ const pinch = (w, stage, from, to) => {
   ok(badge().includes('١'), 'فُتح الكتاب عند الصفحة الأولى');
 
   // طبيعية: يمينًا التالية ويسارًا السابقة
-  drag(w, stage, 120, 0); await sleep(60);
+  drag(w, stage, 120, 0); await sleep(420);
   ok(badge().includes('٢'), 'طبيعية: تمرير يمينًا قلّب للتالية');
-  drag(w, stage, -120, 0); await sleep(60);
+  drag(w, stage, -120, 0); await sleep(420);
   ok(badge().startsWith('صفحة ١ من'), 'طبيعية: تمرير يسارًا رجع للسابقة');
 
   // مصغّرة 70٪ كما في لقطة Hilal: التمرير يقلّب ويلفّ
   pinch(w, stage, 200, 100);
   ok(Math.abs(cur().scale - 0.7) < 0.01, 'صُغّرت الصفحة إلى 70٪: ' + cur().scale);
-  drag(w, stage, 120, 0); await sleep(60);
+  drag(w, stage, 120, 0); await sleep(420);
   ok(badge().includes('٢'), 'مصغّرة 70٪: تمرير يمينًا قلّب للتالية');
   pinch(w, stage, 200, 100); // الصفحة الجديدة طبيعية، صغّرها مجددًا
-  drag(w, stage, -120, 0); await sleep(60);
+  drag(w, stage, -120, 0); await sleep(420);
   ok(badge().startsWith('صفحة ١ من'), 'مصغّرة 70٪: تمرير يسارًا رجع للسابقة');
   pinch(w, stage, 200, 100);
-  drag(w, stage, -120, 0); await sleep(60);
+  drag(w, stage, -120, 0); await sleep(420);
   ok(badge().includes('٦٣'), 'مصغّرة: قبل الأولى لفّت للأخيرة');
   pinch(w, stage, 200, 100);
-  drag(w, stage, 120, 0); await sleep(60);
+  drag(w, stage, 120, 0); await sleep(420);
   ok(badge().startsWith('صفحة ١ من'), 'مصغّرة: بعد الأخيرة لفّت للأولى');
 
   // مكبّرة ×2: سحب داخل الحدود يحرّك فقط
   pinch(w, stage, 100, 200);
   ok(Math.abs(cur().scale - 2) < 0.01, 'كُبّرت الصفحة ×2');
-  drag(w, stage, -120, -40); await sleep(30);
+  drag(w, stage, -120, -40); await sleep(420);
   ok(cur().tx === -120 && badge().startsWith('صفحة ١ من'),
      'مكبّرة: سحب داخل الحدود حرّك الصفحة ولم يقلّب');
   // بلغت طرفها الأيسر (tx عند حدّه) ومرّر أبعد يسارًا: السابقة (لفّ للأخيرة)
-  drag(w, stage, -80, 0); await sleep(30); // tx: -120 ← -195 (الحد)
+  drag(w, stage, -80, 0); await sleep(420); // tx: -120 ← -195 (الحد)
   ok(cur().tx === -195 && badge().startsWith('صفحة ١ من'),
      'مكبّرة: بلوغ الطرف وحده لم يقلّب بعد');
-  drag(w, stage, -100, 0); await sleep(60); // تجاوز الطرف
+  drag(w, stage, -100, 0); await sleep(420); // تجاوز الطرف
   ok(badge().includes('٦٣'), 'مكبّرة عند الطرف: تمرير أبعد يسارًا قلّب للسابقة ولفّ');
 
   // مكبّرة مجددًا: عند الطرف الأيمن تمرير أبعد يمينًا يقلّب للتالية
   pinch(w, stage, 100, 200);
-  drag(w, stage, 195, 0); await sleep(30); // tx إلى +195 الحد
+  drag(w, stage, 195, 0); await sleep(420); // tx إلى +195 الحد
   ok(cur().tx === 195 && badge().includes('٦٣'),
      'مكبّرة: سحب لبلوغ الطرف الأيمن لم يقلّب');
-  drag(w, stage, 40, 0); await sleep(30); // تجاوز صغير دون العتبة
+  drag(w, stage, 40, 0); await sleep(420); // تجاوز صغير دون العتبة
   ok(badge().includes('٦٣'), 'مكبّرة: تجاوز صغير للطرف لم يقلّب');
-  drag(w, stage, 100, 0); await sleep(60);
+  drag(w, stage, 100, 0); await sleep(420);
   ok(badge().startsWith('صفحة ١ من'), 'مكبّرة عند الطرف: تمرير أبعد يمينًا قلّب للتالية ولفّ');
 
   // سحب عمودي مكبّرة عند الطرف لا يقلّب
   pinch(w, stage, 100, 200);
-  drag(w, stage, 195, 0); await sleep(30);
-  drag(w, stage, 30, 160); await sleep(30);
+  drag(w, stage, 195, 0); await sleep(420);
+  drag(w, stage, 30, 160); await sleep(420);
   ok(badge().startsWith('صفحة ١ من'), 'مكبّرة: سحب عمودي عند الطرف لم يقلّب');
   d.getElementById('pdfZoomReset').click();
   ok(cur().scale === 1, 'زر الحجم الطبيعي باقٍ يعمل');

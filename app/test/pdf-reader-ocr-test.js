@@ -40,7 +40,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // كامل الشاشة في CSS
   ok(/#view-pdf\{position:fixed;inset:0/.test(css), 'قارئ PDF كامل الشاشة (fixed inset 0)');
-  ok(/#pdfImg\{position:absolute;top:0;left:0/.test(css) && !/#pdfImg\{[^}]*object-fit:contain/.test(css),
+  ok(/#pdfImg,#pdfImgNext\{position:absolute;top:0;left:0/.test(css) && !/#pdfImg[^{]*\{[^}]*object-fit:contain/.test(css),
      'الصفحة تملأ ارتفاع الشاشة بأبعاد محسوبة لا contain');
   ok(/#view-pdf\.immersive \.rbar/.test(css), 'النقر يخفي الشريط العلوي');
 
@@ -86,12 +86,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const b = new w.Event('touchend'); b.changedTouches = [{ clientX: 100, clientY: 300 }]; b.touches = []; b.timeStamp = 1150;
     st.dispatchEvent(a); st.dispatchEvent(b);
   };
-  swipeR(); await sleep(30);
+  swipeR(); await sleep(420);
   d.getElementById('pdfMark').click(); await sleep(20);
   d.querySelector('#sheet [data-act="add"]').click(); await sleep(20);
   const marks = JSON.parse(mem['hullat.bookmarks'] || '[]');
   ok(marks.length === 1 && marks[0].page === 1, 'علامة حُفظت عند الصفحة الثانية');
-  swipeL(); await sleep(30);
+  swipeL(); await sleep(420);
   d.getElementById('pdfMark').click(); await sleep(20);
   d.querySelector('#sheet [data-mark="0"]').click(); await sleep(30);
   ok(d.getElementById('pdfBadge').textContent.includes('٢'), 'القفز للعلامة يعيد للصفحة الثانية');

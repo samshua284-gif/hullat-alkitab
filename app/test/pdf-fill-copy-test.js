@@ -79,9 +79,9 @@ const drag = (w, stage, dx) => {
   const cur = () => w.HullatApp.getPdfCur();
   ok(cur().overflow === false, 'لا فائض مخفي في الحجم الطبيعي');
   const stage = d.getElementById('pdfStage');
-  drag(w, stage, 100); await sleep(60);
+  drag(w, stage, 100); await sleep(420);
   ok(badge().includes('٢'), 'تمرير يمينًا بالحجم الطبيعي قلّب للتالية مباشرة');
-  drag(w, stage, -100); await sleep(60);
+  drag(w, stage, -100); await sleep(420);
   ok(badge().includes('١'), 'تمرير يسارًا رجع للسابقة');
   // نقرة تخفي الأشرطة ولا تقلّب (بعد مهلة تمييز النقرة المزدوجة)
   drag(w, stage, 2); await sleep(500);
@@ -120,7 +120,7 @@ const drag = (w, stage, dx) => {
   ok(img2.style.height === '844px' && img2.style.width === w2 + 'px' &&
      img2.style.left === Math.round((390 - w2) / 2) + 'px',
      'صفحة ضيقة تملأ الارتفاع وتتوسط بلا فائض');
-  drag(b2.w, d2.getElementById('pdfStage'), 120); await sleep(60);
+  drag(b2.w, d2.getElementById('pdfStage'), 120); await sleep(420);
   ok(d2.getElementById('pdfBadge').textContent.includes('٢'),
      'بلا فائض التمرير يمينًا يقلّب مباشرة كما كان');
 

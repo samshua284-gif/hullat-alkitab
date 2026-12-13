@@ -317,6 +317,49 @@ public class MainActivity extends Activity {
        (ميلان 3° وإضاءة متفاوتة): رمادي بمدّ تباين + إزالة ميلان بإسقاط الصفوف
        + حدّة (unsharp). القياس: صفحة حديثة بمحاكاة كاميرا استدعاء 76٪←99٪،
        وصفحة قديمة مستقيمة كلمات محفوظة 161←170 بلا ضرر. */
+    /* استبعاد خط التذييل ورقم الصفحة من القراءة (قياس 1.15 على صفحة
+       بأسلوب «رسالة من غريق»: قصّ ما تحت الخط رفع الكلمات الصحيحة
+       90/93←91/93 وأزال سطر الهراء الأخير كله، بينما وسادة بيضاء
+       حول الصفحة لم تغيّر شيئًا). الكشف محافظ: خط أفقي متصل طويل
+       (>28٪ من العرض) في النصف السفلي وتحته حبر شحيح (<2٪: رقم
+       الصفحة وحده) — فلا يُقصّ متن ولا حاشية؛ قِيس فلم يجد خطًا
+       في صفحات المقامات المصوّرة ولا الشمائل فلم يقصّ منهما شيئًا. */
+    private Bitmap cropFooterRule(Bitmap src) {
+        try {
+            int w = src.getWidth(), h = src.getHeight();
+            int[] px = new int[w * h];
+            src.getPixels(px, 0, w, 0, 0, w, h);
+            for (int y = (int) (h * 0.55); y < h; y++) {
+                int run = 0, gap = 0, maxRun = 0, dark = 0;
+                for (int x = 0; x < w; x++) {
+                    int c = px[y * w + x];
+                    int g = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000;
+                    if (g < 160) {
+                        dark++; run += gap + 1; gap = 0;
+                        if (run > maxRun) maxRun = run;
+                    } else if (++gap > 6) { run = 0; gap = 0; }
+                }
+                if (maxRun > w * 0.28 && dark < w * 0.75) {
+                    long below = 0, area = 0;
+                    for (int yy = y + 3; yy < h; yy += 2)
+                        for (int x = 0; x < w; x += 2) {
+                            area++;
+                            int c = px[yy * w + x];
+                            int g = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000;
+                            if (g < 160) below++;
+                        }
+                    if (area == 0 || (double) below / area < 0.02) {
+                        Bitmap cropped = Bitmap.createBitmap(src, 0, 0, w, Math.max(1, y - 4));
+                        return cropped;
+                    }
+                }
+            }
+            return src;
+        } catch (Exception e) {
+            return src;
+        }
+    }
+
     private Bitmap preprocessForOcr(Bitmap src) {
         try {
             int w = src.getWidth(), h = src.getHeight();
@@ -428,7 +471,8 @@ public class MainActivity extends Activity {
        المحذوف فقط هراء بلا حرف عربي أو بثقة دون 10.
        الناتج JSON: {"text": "...", "low": ["كلمة", ...]} */
     private String ocrBitmap(TessBaseAPI api, Bitmap srcBmp) {
-        Bitmap bmp = preprocessForOcr(srcBmp);
+        Bitmap noFooter = cropFooterRule(srcBmp);
+        Bitmap bmp = preprocessForOcr(noFooter);
         api.setImage(bmp);
         String raw = api.getUTF8Text();
         ResultIterator it = null;
@@ -498,6 +542,7 @@ public class MainActivity extends Activity {
         } finally {
             if (it != null) it.delete();
             if (bmp != srcBmp) bmp.recycle();
+            if (noFooter != srcBmp && noFooter != bmp) noFooter.recycle();
         }
     }
 
@@ -587,7 +632,7 @@ public class MainActivity extends Activity {
            1.11: نصف صفحة 31 من «رسالة من غريق» مفقود). مجلد جديد بإصدار
            الإعدادات الحالية (معالجة 1.5 + عتبة 10 + ترتيب كتل) يعيد قراءة
            الصفحات مرة واحدة بالإعدادات المقاسة ولا يمسّ القديم. */
-        File dir = new File(new File(getFilesDir(), "ocr-v4"),
+        File dir = new File(new File(getFilesDir(), "ocr-v5"),
             id.replaceAll("[^A-Za-z0-9_-]", "_"));
         if (!dir.exists()) dir.mkdirs();
         return dir;

@@ -46,7 +46,7 @@
     var d = {
       id: 'd' + Date.now().toString(36), title: '', author: '',
       style: Object.assign({}, DEFAULT_STYLE),
-      pages: [{ title: '', text: '', style: null }], images: {}, updated: Date.now()
+      pages: [{ title: '', text: '', style: Object.assign({}, DEFAULT_STYLE) }], images: {}, updated: Date.now()
     };
     drafts.unshift(d); persist();
     openDraft(d.id);
@@ -139,6 +139,7 @@
     $('wrColor').value = st.color;
     $('wrBg').value = st.bg;
     renderImages(null);
+    $('wrScope').value = 'page'; /* الافتراضي دائمًا: الصفحة الحالية فقط */
     $('wrPrev').disabled = pageIdx === 0;
     $('wrNext').disabled = pageIdx === cur.pages.length - 1;
   }
@@ -161,7 +162,7 @@
   $('wrAddPage').onclick = function () {
     if (!cur) return;
     syncFromForm(); /* محتوى الصفحة الحالية يُحفظ فيها هي أولًا */
-    cur.pages.splice(pageIdx + 1, 0, { title: '', text: '', style: null });
+    cur.pages.splice(pageIdx + 1, 0, { title: '', text: '', style: pageStyle() }); /* تبدأ بمظهر الحالية ثم تستقل */
     pageIdx++;
     /* بلا autosave قبل العرض: مزامنتها تكتب محرر الصفحة السابقة
        فوق الصفحة الجديدة الفارغة فتظهر نسخة منها لا صفحة مستقلة */
@@ -189,8 +190,19 @@
       font: $('wrFont').value, size: +$('wrSize').value,
       color: $('wrColor').value, bg: $('wrBg').value
     };
-    if ($('wrScope').value === 'page') cur.pages[pageIdx].style = st;
-    else { cur.style = st; cur.pages[pageIdx].style = null; }
+    if ($('wrScope').value === 'book') {
+      /* اختيار صريح منه: يطبق على الكتاب كله، كل صفحة بنسختها */
+      cur.style = Object.assign({}, st);
+      cur.pages.forEach(function (pg) { pg.style = Object.assign({}, st); });
+    } else {
+      /* الافتراضي: الصفحة الحالية فقط. تُثبَّت أنماط بقية الصفحات
+         الفعلية أولًا حتى لا ترث تغييرًا لم تقصده (شكوى Hilal:
+         تغيير الثانية ينطبق على الأولى) */
+      cur.pages.forEach(function (pg) {
+        if (!pg.style) pg.style = Object.assign({}, cur.style);
+      });
+      cur.pages[pageIdx].style = st;
+    }
     /* أثر فوري على المحرر نفسه بلا إعادة رسمه: إعادة الرسم كانت
        تقتل المؤشر والتحديد وتفصل الكاتب عن موضعه */
     var ta = $('wrPage');
@@ -212,7 +224,8 @@
       var parsed = E.parseText(p.text || '', {});
       var blocks = [];
       parsed.chapters.forEach(function (c) { blocks = blocks.concat(c.blocks); });
-      return { title: p.title || ('الصفحة ' + E.toArabicDigits(i + 1)), blocks: blocks, style: p.style };
+      return { title: p.title || ('الصفحة ' + E.toArabicDigits(i + 1)), blocks: blocks,
+        style: Object.assign({}, cur.style, p.style || {}) }; /* كل صفحة بنمطها المستقل */
     }).filter(function (c) { return c.blocks.length; });
     return {
       title: cur.title || 'كتاب بلا عنوان', author: cur.author, images: cur.images || {},
@@ -251,6 +264,8 @@
       var w = window.open('', '_blank'); w.document.write(html); w.document.close(); w.print();
     }
   };
+  $('wrTypesetEnd').onclick = function () { $('wrTypeset').click(); };
+  $('wrPdfEnd').onclick = function () { $('wrPdf').click(); };
   $('wrToLibrary').onclick = function () {
     if (!cur) return;
     autosave();

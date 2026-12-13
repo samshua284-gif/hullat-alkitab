@@ -294,24 +294,149 @@
     show('pdf');
     loadPdfPage(pdfCur.page);
   }
+  /* ذاكرة الصفحات المجاورة (1.15): الصفحة التالية والسابقة تُرسمان
+     مسبقًا قبل التقليب فتنزلقان مع الإصبع بلا فراغ أو وميض،
+     والتقليب نفسه transform فقط بلا إعادة رسم ثقيلة على هاتف ضعيف */
+  var pdfCache = {}, pdfCacheId = null, pdfAnimating = false, pdfNeighbor = null;
+  function pdfPageWidth() {
+    return Math.round(Math.min(2200, Math.max(720,
+      (window.innerWidth || 400) * 2, (window.innerHeight || 700) * 1.4)));
+  }
+  function fetchPdfPage(page, cb) {
+    if (!pdfCur || !pdfCur.pages) return;
+    page = ((page % pdfCur.pages) + pdfCur.pages) % pdfCur.pages;
+    if (pdfCacheId !== pdfCur.id) { pdfCache = {}; pdfCacheId = pdfCur.id; }
+    if (pdfCache[page]) { if (cb) cb(pdfCache[page]); return; }
+    var id = pdfCur.id;
+    if (!bridgeCall('pdfPage', [id, page, pdfPageWidth()], function (ok, payload) {
+      if (!ok || !pdfCur || pdfCur.id !== id) { if (cb) cb(null, payload); return; }
+      var data; try { data = JSON.parse(payload); } catch (e) { data = null; }
+      if (!data) { if (cb) cb(null, 'تعذّر عرض الصفحة'); return; }
+      pdfCache[data.page] = data;
+      /* إبقاء المجاورة فقط: الحالية ±2 حتى لا تثقل الذاكرة */
+      Object.keys(pdfCache).forEach(function (k) {
+        var d = Math.abs(+k - data.page);
+        if (Math.min(d, pdfCur.pages - d) > 2) delete pdfCache[k];
+      });
+      if (cb) cb(data);
+    })) { if (cb) cb(null, 'قراءة PDF متاحة في تطبيق الهاتف'); }
+  }
+  function prefetchPdfNeighbors() {
+    if (!pdfCur || pdfCur.pages < 2) return;
+    fetchPdfPage(pdfCur.page + 1);
+    fetchPdfPage(pdfCur.page - 1);
+  }
+  function applyPdfData(data) {
+    pdfCur.page = data.page; pdfCur.pages = data.pages;
+    pdfCur.scale = 1; pdfCur.tx = 0; pdfCur.ty = 0;
+    pdfCur.aspect = (data.w && data.h) ? data.w / data.h : 0;
+    var img = $('pdfImg');
+    img.style.transition = 'none';
+    img.src = data.img;
+    hidePdfNeighbor();
+    layoutPdfImg(true);
+    showPdfBadge();
+    savePdfProgress();
+    prefetchPdfNeighbors();
+  }
   function loadPdfPage(page) {
     if (!pdfCur) return;
-    /* عرض رسم أعلى حتى تبقى الحروف حادة وهي مكبّرة بالقرصة */
-    var width = Math.round(Math.min(2200, Math.max(720,
-      (window.innerWidth || 400) * 2, (window.innerHeight || 700) * 1.4)));
-    if (!bridgeCall('pdfPage', [pdfCur.id, page, width], function (ok, payload) {
-      if (!ok) { toast(payload); return; }
-      var data; try { data = JSON.parse(payload); } catch (e) { data = null; }
-      if (!data) { toast('تعذّر عرض الصفحة'); return; }
-      pdfCur.page = data.page; pdfCur.pages = data.pages;
-      pdfCur.scale = 1; pdfCur.tx = 0; pdfCur.ty = 0;
-      /* نسبة أبعاد الصفحة بعد قصّ هوامشها البيضاء في الجسر */
-      pdfCur.aspect = (data.w && data.h) ? data.w / data.h : 0;
-      $('pdfImg').src = data.img;
-      layoutPdfImg(true);
-      showPdfBadge();
-      savePdfProgress();
-    })) { toast('قراءة PDF متاحة في تطبيق الهاتف'); }
+    if (!window.Android) { toast('قراءة PDF متاحة في تطبيق الهاتف'); return; }
+    fetchPdfPage(page, function (data, err) {
+      if (!data) { toast(err || 'تعذّر عرض الصفحة'); return; }
+      applyPdfData(data);
+    });
+  }
+  /* إظهار الصفحة المجاورة منزلقة تحت الحالية أثناء التمرير:
+     يمينًا التالية تدخل من اليسار، ويسارًا السابقة تدخل من اليمين */
+  function showPdfNeighbor(dir) {
+    if (!pdfCur || pdfCur.pages < 2) return null;
+    var page = ((pdfCur.page + dir) % pdfCur.pages + pdfCur.pages) % pdfCur.pages;
+    if (pdfNeighbor && pdfNeighbor.page === page) return pdfNeighbor;
+    pdfNeighbor = { dir: dir, page: page, data: pdfCache[page] || null };
+    var img = $('pdfImgNext');
+    img.style.transition = 'none';
+    img.style.visibility = 'visible';
+    if (pdfNeighbor.data) setPdfNeighborImg(pdfNeighbor.data);
+    else fetchPdfPage(page, function (data) {
+      if (data && pdfNeighbor && pdfNeighbor.page === page) {
+        pdfNeighbor.data = data; setPdfNeighborImg(data);
+      }
+    });
+    return pdfNeighbor;
+  }
+  function setPdfNeighborImg(data) {
+    var img = $('pdfImgNext');
+    img.src = data.img;
+    layoutPdfNeighbor((data.w && data.h) ? data.w / data.h : pdfCur.aspect);
+    syncPdfFilters();
+  }
+  function layoutPdfNeighbor(aspect) {
+    if (!pdfCur) return;
+    var img = $('pdfImgNext');
+    var W = pdfCur.stageW || window.innerWidth || 400;
+    var H = pdfCur.stageH || window.innerHeight || 700;
+    var w = W, h = aspect > 0 ? Math.round(W / aspect) : H;
+    if (h > H) { h = H; w = aspect > 0 ? Math.round(H * aspect) : W; }
+    img.style.width = w + 'px'; img.style.height = h + 'px';
+    img.style.left = Math.round((W - w) / 2) + 'px';
+    img.style.top = Math.round((H - h) / 2) + 'px';
+  }
+  function hidePdfNeighbor() {
+    pdfNeighbor = null;
+    var img = $('pdfImgNext');
+    if (img) { img.style.transition = 'none'; img.style.visibility = 'hidden';
+      img.style.transform = ''; }
+  }
+  /* إزاحة حية أثناء التمرير: الحالية تتبع الإصبع لحظة بلحظة
+     والمجاورة تنزلق معها من الطرف المقابل، transform فقط */
+  function dragPdfPages(dx, dir) {
+    var W = pdfCur.stageW || window.innerWidth || 400;
+    $('pdfImg').style.transition = 'none';
+    $('pdfImg').style.transform =
+      'translate(' + dx + 'px,' + (pdfCur.ty || 0) + 'px) scale(' + pdfCur.scale + ')';
+    var n = $('pdfImgNext');
+    n.style.transition = 'none';
+    n.style.transform = 'translate(' + (dx - dir * W) + 'px,0)';
+  }
+  /* إكمال التقليب أو الرجوع بحركة ناعمة بعد رفع الإصبع */
+  function settlePdfDrag(dir, commit) {
+    if (!pdfCur) return;
+    var W = pdfCur.stageW || window.innerWidth || 400;
+    var img = $('pdfImg'), n = $('pdfImgNext');
+    var ease = 'transform .26s cubic-bezier(.22,.61,.36,1)';
+    pdfAnimating = true;
+    img.style.transition = ease; n.style.transition = ease;
+    /* تثبيت الموضع الحالي أولًا حتى لا تقفز الحركة من نقطة خاطئة */
+    void img.offsetWidth;
+    img.style.transform = 'translate(' + (commit ? dir * W : 0) + 'px,' +
+      (pdfCur.ty || 0) + 'px) scale(' + pdfCur.scale + ')';
+    n.style.transform = 'translate(' + (commit ? 0 : -dir * W) + 'px,0)';
+    var done = false;
+    var finish = function () {
+      if (done) return; done = true;
+      pdfAnimating = false;
+      img.style.transition = 'none'; n.style.transition = 'none';
+      if (commit && pdfNeighbor && pdfNeighbor.data) {
+        if (!settings.pdfHintSeen) { settings.pdfHintSeen = true; store.set('settings', settings); }
+        var data = pdfNeighbor.data;
+        pdfNeighbor = null;
+        applyPdfData(data);
+      } else if (commit) {
+        if (!settings.pdfHintSeen) { settings.pdfHintSeen = true; store.set('settings', settings); }
+        var target = pdfNeighbor ? pdfNeighbor.page
+          : ((pdfCur.page + dir) % pdfCur.pages + pdfCur.pages) % pdfCur.pages;
+        hidePdfNeighbor();
+        loadPdfPage(target);
+      } else {
+        hidePdfNeighbor();
+        applyPdfTransform();
+      }
+    };
+    img.addEventListener('transitionend', function h() {
+      img.removeEventListener('transitionend', h); finish();
+    });
+    setTimeout(finish, 320); /* احتياط إن لم يصل حدث الانتقال */
   }
   /* الصفحة كاملة العرض بلا إخفاء كتابة (أمر Hilal في 1.9 بعد أن أخفى
      ملء الارتفاع أطراف الأسطر): العرض كاملًا من أول السطر لآخره، وإن
@@ -372,9 +497,10 @@
   }
   /* تقليب بالتمرير ويلفّ دورة كاملة: بعد الأخيرة الأولى وقبل الأولى الأخيرة */
   function turnPdfPage(dir) {
-    if (!pdfCur || !pdfCur.pages) return;
-    if (!settings.pdfHintSeen) { settings.pdfHintSeen = true; store.set('settings', settings); }
-    loadPdfPage((pdfCur.page + dir + pdfCur.pages) % pdfCur.pages);
+    if (!pdfCur || !pdfCur.pages || pdfAnimating) return;
+    showPdfNeighbor(dir);
+    dragPdfPages(0, dir);
+    settlePdfDrag(dir, true);
   }
   function savePdfProgress() {
     if (!pdfCur || !pdfCur.pages) return;
@@ -384,6 +510,7 @@
   }
   function closePdf() {
     savePdfProgress(); pdfCur = null;
+    pdfCache = {}; pdfCacheId = null; pdfAnimating = false; hidePdfNeighbor();
     show('home'); renderLibrary($('libSearch').value.trim());
   }
   $('pdfBack').onclick = closePdf;
@@ -393,9 +520,11 @@
   /* خيارات قارئ PDF كخيارات القارئ المنضّد: ليلي، أبيض وأسود، علامة، تصدير.
      لا زر بحث: الكتاب المصوّر لا طبقة نص فيه فلا بحث وهمي. */
   function syncPdfFilters() {
-    var img = $('pdfImg');
-    img.classList.toggle('night', settings.readTheme === 'night');
-    img.classList.toggle('bw', settings.colorMode === 'bw');
+    [$('pdfImg'), $('pdfImgNext')].forEach(function (img) {
+      if (!img) return;
+      img.classList.toggle('night', settings.readTheme === 'night');
+      img.classList.toggle('bw', settings.colorMode === 'bw');
+    });
     var night = settings.readTheme === 'night', bw = settings.colorMode === 'bw';
     $('pdfNight').classList.toggle('on', night);
     $('pdfNight').textContent = night ? '☀️ نهاري' : '🌙 ليلي';
@@ -484,19 +613,30 @@
      الأشرطة، ونقرة مزدوجة تبدّل بين الحجم الطبيعي وتكبير معتدل. */
   var pdfSwipe = null, pdfLastTap = null, pdfTapTimer = null;
   $('pdfStage').addEventListener('touchstart', function (ev) {
-    pdfSwipe = (ev.touches.length === 1 && pdfCur)
+    pdfSwipe = (ev.touches.length === 1 && pdfCur && !pdfAnimating)
       ? { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX,
-          y: ev.touches[0].clientY, scale: pdfCur.scale }
+          y: ev.touches[0].clientY, scale: pdfCur.scale,
+          dragging: false, dir: 0, dx: 0, pts: [{ x: ev.touches[0].clientX,
+          t: ev.timeStamp || Date.now() }] }
       : null;
   }, { passive: true });
   $('pdfStage').addEventListener('touchmove', function (ev) {
     if (!pdfSwipe || !pdfCur || pdfSwipe.scale > 1 || ev.touches.length !== 1) return;
+    var now = ev.timeStamp || Date.now();
     var dx = ev.touches[0].clientX - pdfSwipe.x;
     var dy = ev.touches[0].clientY - pdfSwipe.y;
-    if (Math.abs(dx) > Math.abs(dy)) {
+    pdfSwipe.pts.push({ x: ev.touches[0].clientX, t: now });
+    if (pdfSwipe.pts.length > 8) pdfSwipe.pts.shift();
+    if (!pdfSwipe.dragging && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+      pdfSwipe.dragging = true;
+    }
+    if (pdfSwipe.dragging) {
       if (ev.cancelable) ev.preventDefault();
-      /* إزاحة خفيفة تتبع الإصبع حتى يظهر اتجاه التقليب */
-      $('pdfImg').style.left = Math.round(pdfCur.panX + dx * 0.35) + 'px';
+      var dir = dx > 0 ? 1 : -1;
+      if (dir !== pdfSwipe.dir) { pdfSwipe.dir = dir; showPdfNeighbor(dir); }
+      pdfSwipe.dx = dx;
+      /* الصفحة تتبع الإصبع لحظة بلحظة والمجاورة تنزلق معها */
+      dragPdfPages(dx, dir);
     }
   }, { passive: false });
   $('pdfStage').addEventListener('touchend', function (ev) {
@@ -506,11 +646,30 @@
     var dt = now - pdfSwipe.t;
     var dx = t ? t.clientX - pdfSwipe.x : 0;
     var dy = t ? t.clientY - pdfSwipe.y : 0;
-    var canSwipe = pdfSwipe.scale <= 1; /* مصغّرة أو طبيعية: تقليب مباشر */
+    var sw = pdfSwipe;
     pdfSwipe = null;
-    layoutPdfImg(false); /* ارتداد إزاحة التقليب وتثبيت الموضع */
-    if (canSwipe && Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      turnPdfPage(dx > 0 ? 1 : -1); /* يمينًا: التالية، يسارًا: السابقة */
+    if (sw.dragging && sw.scale <= 1) {
+      var dir = dx > 0 ? 1 : -1;
+      /* سرعة الإفلات من آخر نقاط اللمس: تمريرة سريعة قصيرة تقلّب أيضًا */
+      var pts = sw.pts, vx = 0;
+      if (pts.length > 1) {
+        var a = pts[0], b = pts[pts.length - 1];
+        if (b.t > a.t) vx = (b.x - a.x) / (b.t - a.t);
+      }
+      var W = pdfCur.stageW || window.innerWidth || 400;
+      var threshold = Math.max(60, W * 0.18);
+      var commit = Math.abs(dx) > Math.abs(dy) &&
+        (Math.abs(dx) >= threshold ||
+         (Math.abs(dx) >= 28 && Math.abs(vx) >= 0.45 && (vx > 0) === (dx > 0)));
+      if (dir !== sw.dir) showPdfNeighbor(dir);
+      dragPdfPages(dx, dir);
+      settlePdfDrag(dir, commit);
+    } else if (sw.scale <= 1 && Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      /* تمريرة سريعة فاتتها أحداث الحركة: تقليب منزلق لا قفزة */
+      var fdir = dx > 0 ? 1 : -1;
+      showPdfNeighbor(fdir);
+      dragPdfPages(dx, fdir);
+      settlePdfDrag(fdir, true);
     } else if (dt < 350 && Math.max(Math.abs(dx), Math.abs(dy)) < 12 && t) {
       /* نقرة: إن تلتها نقرة قريبة فهي مزدوجة للتكبير/التصغير، وإلا
          تخفي الأشرطة بعد مهلة قصيرة حتى لا تتعارض مع المزدوجة */
@@ -537,7 +696,9 @@
     }
   });
   $('pdfStage').addEventListener('touchcancel', function () {
-    pdfSwipe = null; layoutPdfImg(false);
+    if (pdfSwipe && pdfSwipe.dragging && pdfCur)
+      settlePdfDrag(pdfSwipe.dir || 1, false);
+    pdfSwipe = null;
   });
   /* تنظيف ناتج قراءة الصفحات المصوّرة: حذف أسطر الهراء (أرقام ورموز بلا عربية
      كافية) حتى لا تتحول عناوين وفصولًا مشوّهة في الكتاب المنضّد */
@@ -628,6 +789,14 @@
   var dictNorm = null;
   function buildDictNorm() {
     var dict = window.HULLAT_DICT || {};
+    /* كلمات قرآنية ودينية شائعة غائبة عن قاموس الكتابين (لقطة Hilal:
+       «متاكبها» و«الدنياء» في نسخ النص) حتى يجدها المصحّح مرشّحة */
+    ('مناكبها فامشوا النشور إعمارها استخلفنا تحصين تقوى المحشر الحساب ' +
+     'الجنة النار القبر البعث الدنيا الآخرة الصلاة الزكاة الصيام الحج ' +
+     'المسجد القرآن الحديث السنة الإيمان الإسلام المسلمين المؤمنين ' +
+     'الرزق البركة الهدى النور الظلمات الشيطان الملائكة الأنبياء الرسل ' +
+     'القيامة الجنة جهنم الفردوس الكوثر الشفاعة التوبة الاستغفار الدعاء')
+      .split(' ').forEach(function (w) { if (!dict[w]) dict[w] = 5; });
     dictNorm = {};
     Object.keys(dict).forEach(function (w) {
       var n = bareWord(w);
@@ -806,6 +975,8 @@
   $('pdfStage').addEventListener('touchstart', function (ev) {
     if (!pdfCur) return;
     if (ev.touches.length === 2) {
+      if (pdfSwipe && pdfSwipe.dragging) settlePdfDrag(pdfSwipe.dir || 1, false);
+      pdfSwipe = null;
       pdfTouch = { mode: 'pinch', dist: touchDist(ev.touches), scale: pdfCur.scale };
       if (ev.cancelable) ev.preventDefault();
     } else if (ev.touches.length === 1 && pdfCur.scale > 1) {
@@ -834,6 +1005,15 @@
          فالسحب داخل الحدود يحرّك فقط ولا يضيع موضع القراءة */
       pdfTouch.overX = rawTx - pdfCur.tx;
       applyPdfTransform();
+      /* عند الطرف تطلّ الصفحة المجاورة منزلقة مع التجاوز فلا قفزة عند التقليب */
+      if (Math.abs(pdfTouch.overX) > 4) {
+        var dir = pdfTouch.overX > 0 ? 1 : -1;
+        showPdfNeighbor(dir);
+        var W = pdfCur.stageW || window.innerWidth || 400;
+        var n = $('pdfImgNext');
+        n.style.transition = 'none';
+        n.style.transform = 'translate(' + (pdfTouch.overX - dir * W) + 'px,0)';
+      } else if (pdfNeighbor) hidePdfNeighbor();
     }
   }, { passive: false });
   function endPdfTouch(ev) {
@@ -845,8 +1025,11 @@
       var pan = pdfTouch && pdfTouch.mode === 'pan' ? pdfTouch : null;
       pdfTouch = null;
       if (pan && pdfCur && Math.abs(pan.overX) >= 70 &&
-          Math.abs(pan.dx) > Math.abs(pan.dy) * 1.5)
-        turnPdfPage(pan.overX > 0 ? 1 : -1);
+          Math.abs(pan.dx) > Math.abs(pan.dy) * 1.5) {
+        var dir = pan.overX > 0 ? 1 : -1;
+        showPdfNeighbor(dir);
+        settlePdfDrag(dir, true); /* إكمال انزلاق ناعم لا قفزة */
+      } else if (pdfNeighbor && !pdfAnimating) hidePdfNeighbor();
     }
   }
   $('pdfStage').addEventListener('touchend', endPdfTouch);

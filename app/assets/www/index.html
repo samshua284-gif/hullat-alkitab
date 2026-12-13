@@ -106,12 +106,18 @@
       <button class="btn alt small" id="wrAddPage">إضافة صفحة</button>
       <button class="btn alt small" id="wrDelPage">حذف الصفحة</button>
     </div>
+    <h2 class="sec"><span class="orn">✦</span> في نهاية الصفحات</h2>
+    <div class="row">
+      <button class="btn" id="wrTypesetEnd">تنضيد الكتاب</button>
+      <button class="btn" id="wrPdfEnd">حفظ كملف PDF</button>
+    </div>
     <h2 class="sec"><span class="orn">✦</span> الخط والألوان</h2>
     <label class="f">تُطبَّق الخيارات على</label>
     <select id="wrScope">
-      <option value="book">الكتاب كله</option>
-      <option value="page">هذه الصفحة فقط</option>
+      <option value="page" selected>هذه الصفحة فقط</option>
+      <option value="book">الكتاب كله (اختيار صريح)</option>
     </select>
+    <p class="note">كل صفحة مستقلة بلون خطها وحجمه ونوعه وخلفيتها؛ الافتراضي أن التغيير للصفحة الحالية فقط ولا يمسّ غيرها.</p>
     <label class="f">الخط</label>
     <select id="wrFont">
       <option value="'Noto Naskh Arabic',serif">نسخي (المضمّن)</option>
@@ -128,10 +134,10 @@
         <input type="color" id="wrBg" value="#fbf3df" class="colorpick"></div>
     </div>
     <p class="note" id="wrSaved"></p>
-    <h2 class="sec"><span class="orn">✦</span> عند الانتهاء</h2>
+    <h2 class="sec"><span class="orn">✦</span> في نهاية الصفحات — عند الانتهاء</h2>
     <div class="row">
-      <button class="btn" id="wrTypeset">تنضيد ومعاينة</button>
-      <button class="btn" id="wrPdf">تصدير PDF</button>
+      <button class="btn" id="wrTypeset">تنضيد الكتاب</button>
+      <button class="btn" id="wrPdf">حفظ كملف PDF</button>
     </div>
     <div class="row">
       <button class="btn alt" id="wrToLibrary">إضافة إلى مكتبتي</button>
@@ -199,7 +205,7 @@
     <button id="pdfExport">تصدير</button>
     <button id="pdfOcrBtn">تحويله كتابًا منضّدًا</button>
   </div>
-  <div id="pdfStage"><img id="pdfImg" alt="صفحة الكتاب"></div>
+  <div id="pdfStage"><img id="pdfImgNext" alt="" aria-hidden="true"><img id="pdfImg" alt="صفحة الكتاب"></div>
   <div id="pdfBadge"></div>
   <button id="pdfZoomReset" style="display:none">الحجم الطبيعي</button>
   <div id="pdfHint">مرّر يمينًا للصفحة التالية ويسارًا للسابقة، وقرّص بإصبعين للتكبير والتصغير</div>

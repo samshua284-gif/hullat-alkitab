@@ -11,6 +11,8 @@ function boot(mem) {
   const html = fs.readFileSync(path.join(WWW, 'index.html'), 'utf8');
   const dom = new JSDOM(html, { url: 'file:///android_asset/www/index.html', runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
+  Object.defineProperty(w, 'innerWidth', { value: 390, configurable: true });
+  Object.defineProperty(w, 'innerHeight', { value: 844, configurable: true });
   w.HTMLElement.prototype.scrollIntoView = function () {};
   w.scrollTo = function () {};
   w.Android = {
@@ -31,11 +33,11 @@ function boot(mem) {
 }
 const swipe = (w, stage, dx, dy) => {
   const s = new w.Event('touchstart');
-  s.touches = [{ clientX: 200, clientY: 300 }]; s.timeStamp = 1000;
+  s.touches = [{ clientX: 200, clientY: 300 }]; Object.defineProperty(s,'timeStamp',{value:1000});
   const m = new w.Event('touchmove');
-  m.touches = [{ clientX: 200 + dx, clientY: 300 + (dy || 0) }]; m.timeStamp = 1100;
+  m.touches = [{ clientX: 200 + dx, clientY: 300 + (dy || 0) }]; Object.defineProperty(m,'timeStamp',{value:1100});
   const e = new w.Event('touchend');
-  e.changedTouches = [{ clientX: 200 + dx, clientY: 300 + (dy || 0) }]; e.touches = []; e.timeStamp = 1200;
+  e.changedTouches = [{ clientX: 200 + dx, clientY: 300 + (dy || 0) }]; e.touches = []; Object.defineProperty(e,'timeStamp',{value:1200});
   stage.dispatchEvent(s); stage.dispatchEvent(m); stage.dispatchEvent(e);
 };
 
@@ -106,20 +108,20 @@ const swipe = (w, stage, dx, dy) => {
   ok(d.getElementById('view-pdf').classList.contains('on'), 'قارئ PDF فُتح');
   ok(badge().includes('١') && badge().includes('٣'), 'عدّاد عابر: ' + badge());
   const stage = d.getElementById('pdfStage');
-  swipe(w, stage, 120, 5); await sleep(40);          // يمينًا = التالية
+  swipe(w, stage, 120, 5); await sleep(420);          // يمينًا = التالية
   ok(badge().includes('٢'), 'تمرير يمينًا قدّم للصفحة الثانية');
-  swipe(w, stage, 120, 5); await sleep(40);
+  swipe(w, stage, 120, 5); await sleep(420);
   ok(badge().includes('٣'), 'تمرير يمينًا قدّم للثالثة');
-  swipe(w, stage, 120, 5); await sleep(40);
+  swipe(w, stage, 120, 5); await sleep(420);
   ok(badge().includes('١'), 'بعد الأخيرة لفّ إلى الأولى');
-  swipe(w, stage, -120, 5); await sleep(40);         // يسارًا = السابقة
+  swipe(w, stage, -120, 5); await sleep(420);         // يسارًا = السابقة
   ok(badge().includes('٣'), 'قبل الأولى لفّ إلى الأخيرة');
-  swipe(w, stage, -120, 5); await sleep(40);
+  swipe(w, stage, -120, 5); await sleep(420);
   ok(badge().includes('٢'), 'تمرير يسارًا رجع للسابقة');
   // تمريرة قصيرة أو عمودية لا تقلّب
-  swipe(w, stage, 30, 0); await sleep(40);
+  swipe(w, stage, 30, 0); await sleep(420);
   ok(badge().includes('٢'), 'تمريرة قصيرة لم تقلّب');
-  swipe(w, stage, 80, 200); await sleep(40);
+  swipe(w, stage, 80, 200); await sleep(420);
   ok(badge().includes('٢'), 'تمريرة عمودية لم تقلّب');
   // ليلي PDF لا يغيّر التطبيق
   d.getElementById('pdfNight').click();
@@ -145,7 +147,7 @@ const swipe = (w, stage, dx, dy) => {
   pinchEnd.timeStamp = 2200; stage.dispatchEvent(pinchEnd);
   ok(/scale\((?!1\))/.test(d.getElementById('pdfImg').style.transform),
      'القرصة كبّرت الصفحة: ' + d.getElementById('pdfImg').style.transform);
-  swipe(w, stage, 160, 0); await sleep(40);
+  swipe(w, stage, 160, 0); await sleep(420);
   ok(badge().includes('٢'), 'وهي مكبّرة التمرير للتحريك لا للتقليب');
   // علامات PDF: إضافة وحذف من القائمة
   d.getElementById('pdfMark').click(); await sleep(20);

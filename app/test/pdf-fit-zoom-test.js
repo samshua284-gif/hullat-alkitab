@@ -108,14 +108,14 @@ const pinch = (w, stage, from, to) => {
   // قرصة تصغير دون الطبيعي قليلًا، وحدّها الأدنى 0.7
   pinch(w, stage, 200, 60);
   ok(cur().scale >= 0.7 && cur().scale < 1, 'قرصة صغّرت دون الطبيعي بحدّ 0.7: ' + cur().scale);
-  drag(w, stage, 150, 0); await sleep(60);
+  drag(w, stage, 150, 0); await sleep(420);
   ok(badge().includes('٢'), 'تمرير وهي مصغّرة قلّب للتالية (1.10)');
 
   // زر الحجم الطبيعي يعيدها، والتقليب يعود
   d.getElementById('pdfZoomReset').click();
   ok(cur().scale === 1 && cur().tx === 0 && cur().ty === 0,
      'زر الحجم الطبيعي أعاد الصفحة كما كانت');
-  drag(w, stage, 120, 0); await sleep(60);
+  drag(w, stage, 120, 0); await sleep(420);
   ok(badge().includes('٣'), 'تقليب يمينًا عند الحجم الطبيعي');
 
   // نقرة مزدوجة تكبّر ×2، ومزدوجة أخرى تعيد الطبيعي، بلا إخفاء أشرطة
@@ -133,11 +133,11 @@ const pinch = (w, stage, from, to) => {
   d.getElementById('pdfZoomReset').click();
 
   // اللفّ دورة كاملة: من الأولى يسارًا للأخيرة، ويمينًا تعود للأولى
-  drag(w, stage, -120, 0); await sleep(60); // ٣ ← ٢
-  drag(w, stage, -120, 0); await sleep(60); // ٢ ← ١
-  drag(w, stage, -120, 0); await sleep(60); // ١ ← الأخيرة ٦٣
+  drag(w, stage, -120, 0); await sleep(420); // ٣ ← ٢
+  drag(w, stage, -120, 0); await sleep(420); // ٢ ← ١
+  drag(w, stage, -120, 0); await sleep(420); // ١ ← الأخيرة ٦٣
   ok(badge().includes('٦٣'), 'قبل الأولى تمريرة يسارًا لفت للأخيرة: ' + badge());
-  drag(w, stage, 120, 0); await sleep(60);
+  drag(w, stage, 120, 0); await sleep(420);
   ok(badge().startsWith('صفحة ١ من'),
      'بعد الأخيرة تمريرة يمينًا رجعت للأولى');
 
