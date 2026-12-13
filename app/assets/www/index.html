@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>حُلّة الكتاب</title>
 <link rel="stylesheet" href="css/app.css">
 </head><body class="theme-desert">
@@ -146,7 +146,9 @@
     <div class="theme th-modern" data-theme="modern">العصري</div>
   </div>
   <h2 class="sec"><span class="orn">✦</span> حجم خط القراءة</h2>
-  <input type="range" id="fontRange" min="16" max="30" step="1">
+  <input type="range" id="fontRange" min="14" max="44" step="1">
+  <p class="note" id="fontPct"></p>
+  <p class="note">أو كبّر وصغّر بإصبعين (قرصة) داخل صفحة القراءة.</p>
   <p class="note" id="fontSample" style="text-align:justify">حَدَّثَنَا عِيسَى بْنُ هِشَامٍ قَالَ: طَرَحَتْنِي النَّوَى مَطَارِحَهَا حَتَّى إِذَا وَطِئْتُ جُرْجَانَ الْأَقْصَى.</p>
   <div class="card"><div class="t">عن حُلّة الكتاب</div>
   <div class="d">تطبيق خفيف دون حساب وبلا خادم: التنضيد والقراءة والمكتبة تعمل دون اتصال، والإنترنت خيار لجلب نص تراثي نظيف فقط. أمانة النص أولًا: لا اختراع ولا حذف صامت.</div></div>
@@ -166,6 +168,7 @@
     <button id="rEdit">تصحيح</button>
     <button id="rExport">تصدير</button>
   </div>
+  <div id="pinchBadge"></div>
   <div id="bookBody"></div>
 </section>
 

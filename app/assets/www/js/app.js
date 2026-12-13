@@ -22,7 +22,9 @@
       } catch (e) { toast('ذاكرة التطبيق ممتلئة؛ احذف كتابًا من مكتبتك'); }
     }
   };
-  var settings = store.get('settings', { theme: 'desert', font: 20 });
+  var FONT_BASE = 20, FONT_MIN = 14, FONT_MAX = 44; /* 70%–220% من الأساس */
+  var settings = store.get('settings', { theme: 'desert', font: FONT_BASE });
+  settings.font = Math.min(FONT_MAX, Math.max(FONT_MIN, +settings.font || FONT_BASE));
   var userBooks = store.get('books', []);       // [{id,title,author,html,book}]
   var progress = store.get('progress', {});     // id -> {ratio, chapter, ts}
   var bookmarks = store.get('bookmarks', []);   // [{bookId,chapter,label,ratio}]
@@ -199,8 +201,12 @@
       '#bookBody .cover{height:auto !important;display:flex;flex-direction:column;justify-content:center;' +
       'min-height:calc(100vh - var(--rbarh,56px) - 5.5rem);padding:1rem 0 2rem;text-align:center}' +
       '#bookBody .frame{margin:0}' +
-      '#bookBody .cover h1{font-size:2rem;line-height:1.6}' +
-      '#bookBody .cover .author{font-size:1.15rem}' +
+      '#bookBody .cover h1{font-size:2.1em !important;line-height:1.6}' +
+      '#bookBody .cover .author{font-size:1.15em !important}' +
+      '#bookBody h2{font-size:1.4em !important}' +
+      '#bookBody .verse,#bookBody ul.toc,#bookBody .toc ol,#bookBody .toc li{font-size:1em !important}' +
+      '#bookBody .isnad{font-size:.94em !important}' +
+      '#bookBody .note{font-size:.9em !important}' +
       '#bookBody .cover .note{padding:0}' +
       '#bookBody h2.toc-title,#bookBody .toc h2{margin:2.5rem 0 1rem;padding-top:2rem;' +
       'border-top:1px solid ' + t.gold + '}' +
@@ -219,6 +225,79 @@
     var bar = $('rbar');
     if (bar) document.documentElement.style.setProperty('--rbarh', bar.offsetHeight + 'px');
   }
+
+  /* حجم خط القراءة: القرصة والمنزلق مصدر واحد، يُحفظ ويُطبق على الكتب كلها */
+  function fontPercent() { return Math.round(settings.font / FONT_BASE * 100); }
+  function applyFontSize(px, save) {
+    settings.font = Math.round(Math.min(FONT_MAX, Math.max(FONT_MIN, px)) * 10) / 10;
+    var body = $('bookBody');
+    if (body) body.style.setProperty('font-size', settings.font + 'px', 'important');
+    var range = $('fontRange'); if (range) range.value = settings.font;
+    var sample = $('fontSample'); if (sample) sample.style.fontSize = settings.font + 'px';
+    var pct = $('fontPct');
+    if (pct) pct.textContent = 'حجم الخط: ' + E.toArabicDigits(fontPercent()) + '٪';
+    if (save) store.set('settings', settings);
+    return settings.font;
+  }
+  var pinch = null, suppressClickUntil = 0, badgeTimer = null;
+  function showPinchBadge() {
+    var badge = $('pinchBadge'); if (!badge) return;
+    badge.textContent = E.toArabicDigits(fontPercent()) + '٪';
+    badge.classList.add('on');
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(function () { badge.classList.remove('on'); }, 900);
+  }
+  function touchDist(t) {
+    var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  var touchStart = null;
+  $('bookBody').addEventListener('touchstart', function (ev) {
+    if (currentView !== 'reader') return;
+    if (ev.touches && ev.touches.length === 2) {
+      pinch = { dist: touchDist(ev.touches), font: settings.font };
+      touchStart = null;
+      if (ev.cancelable) ev.preventDefault();
+      showPinchBadge();
+    } else if (ev.touches && ev.touches.length === 1) {
+      touchStart = { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX, y: ev.touches[0].clientY };
+    }
+  }, { passive: false });
+  $('bookBody').addEventListener('touchmove', function (ev) {
+    if (!pinch || !ev.touches || ev.touches.length !== 2) return;
+    if (ev.cancelable) ev.preventDefault();
+    var d = touchDist(ev.touches);
+    if (pinch.dist > 0 && d > 0) {
+      applyFontSize(pinch.font * d / pinch.dist, false);
+      showPinchBadge();
+    }
+  }, { passive: false });
+  function endTouch(ev) {
+    if (pinch && (!ev.touches || ev.touches.length < 2)) {
+      pinch = null;
+      applyFontSize(settings.font, true);
+      showPinchBadge();
+      suppressClickUntil = Date.now() + 400;
+      return;
+    }
+    if (touchStart) {
+      var dt = (ev.timeStamp || Date.now()) - touchStart.t;
+      var t = ev.changedTouches && ev.changedTouches[0];
+      var moved = t ? Math.max(Math.abs(t.clientX - touchStart.x), Math.abs(t.clientY - touchStart.y)) : 0;
+      /* الضغط المطوّل للتحديد والنسخ؛ لا يبدّل إخفاء الشريط عند رفعه */
+      if (dt > 450 || moved > 12) suppressClickUntil = Date.now() + 500;
+      touchStart = null;
+    }
+  }
+  $('bookBody').addEventListener('touchend', endTouch);
+  $('bookBody').addEventListener('touchcancel', endTouch);
+  /* عند التحديد ينسحب شريط القارئ فلا يزاحم شريط النسخ النظامي */
+  document.addEventListener('selectionchange', function () {
+    if (currentView !== 'reader') return;
+    var sel = window.getSelection && window.getSelection();
+    var active = !!(sel && !sel.isCollapsed && String(sel).trim());
+    $('view-reader').classList.toggle('selecting', active);
+  });
   function openBook(id) {
     var meta = allBooks().filter(function (b) { return b.id === id; })[0];
     if (!meta) return;
@@ -233,6 +312,7 @@
       $('view-reader').classList.remove('immersive');
       $('rTitle').textContent = meta.title;
       show('reader');
+      applyFontSize(settings.font, false);
       measureRbar();
       bindReaderLinks();
       var p = progress[id];
@@ -296,6 +376,7 @@
   /* نقرة على منطقة القراءة تخفي الشريط العلوي، وثانية تعيده */
   $('bookBody').addEventListener('click', function (ev) {
     if (editing || currentView !== 'reader') return;
+    if (Date.now() < suppressClickUntil) return;
     if ($('sheet').classList.contains('on')) return;
     if (ev.target.closest('a,button,input,textarea,select,mark')) return;
     var sel = window.getSelection && window.getSelection();
@@ -687,8 +768,7 @@
     document.querySelectorAll('#themePick .theme').forEach(function (el) {
       el.classList.toggle('on', el.dataset.theme === settings.theme);
     });
-    $('fontRange').value = settings.font;
-    $('fontSample').style.fontSize = settings.font + 'px';
+    applyFontSize(settings.font, false);
     syncNightBtn();
     store.set('settings', settings);
   }
@@ -696,7 +776,7 @@
     el.onclick = function () { settings.theme = el.dataset.theme; applySettings(); toast('السمة: ' + el.textContent); };
   });
   $('fontRange').addEventListener('input', function () {
-    settings.font = +this.value; applySettings();
+    applyFontSize(+this.value, true);
   });
 
   applySettings();

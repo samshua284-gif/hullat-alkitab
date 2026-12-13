@@ -50,6 +50,10 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
         s.setDefaultTextEncodingName("UTF-8");
+        // لا تكبير صفحة WebView المشوّه؛ التكبير بخط القارئ نفسه (قرصة بإصبعين)
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
         web.setWebViewClient(new WebViewClient());
         web.addJavascriptInterface(new Bridge(), "Android");
         setContentView(web);

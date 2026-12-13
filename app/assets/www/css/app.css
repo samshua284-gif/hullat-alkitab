@@ -2,7 +2,8 @@
 @font-face{font-family:'Noto Naskh Arabic';src:url('../fonts/NotoNaskhArabic-Bold.ttf');font-weight:bold}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
-body{font-family:'Noto Naskh Arabic','Traditional Arabic',serif;direction:rtl;background:var(--bg);color:var(--ink)}
+body{font-family:'Noto Naskh Arabic','Traditional Arabic',serif;direction:rtl;background:var(--bg);color:var(--ink);-webkit-touch-callout:none}
+.rbar,.nav,.hero,button,label.f,h2.sec,.theme{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 :root{--bg:#f7ead2;--ink:#3d2a17;--accent:#8a5a2b;--gold:#c9a227;--gold2:#f5d97e;--card:#fff8ea;--muted:#8a6d4a;--nav:#1c1409;--navink:#d9b878}
 body.theme-heritage{--bg:#fdf8ec;--ink:#2b2118;--accent:#0f5e5c;--card:#ffffff;--muted:#6b5a44;--nav:#0f5e5c;--navink:#fdf8ec}
 body.theme-night{--bg:#10131c;--ink:#e8e4d8;--accent:#e9c766;--card:#1c2130;--muted:#9aa3b8;--nav:#161b29;--navink:#e9c766}
@@ -72,11 +73,13 @@ input[type=range]{width:calc(100% - 32px);margin:6px 16px;accent-color:var(--acc
 #view-reader{padding-top:var(--rbarh,56px);transition:padding-top .25s}
 #view-reader.immersive{padding-top:0}
 .rbar{position:fixed;top:0;right:0;left:0;background:var(--nav);color:var(--navink);display:flex;align-items:center;gap:2px;padding:8px 6px;z-index:60;flex-wrap:wrap;transition:transform .25s,opacity .25s}
-#view-reader.immersive .rbar{transform:translateY(-110%);opacity:0;pointer-events:none}
+#view-reader.immersive .rbar,#view-reader.selecting .rbar{transform:translateY(-110%);opacity:0;pointer-events:none}
 .rbar button{background:none;border:none;color:inherit;font:inherit;font-size:15px;padding:7px 9px;cursor:pointer;border-radius:9px}
 .rbar button.on{color:var(--gold2);font-weight:bold}
 .rbar .rt{flex:1;font-size:16px;font-weight:bold;color:var(--gold2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
-#bookBody{font-size:var(--bookfont,20px)}
+#bookBody{font-size:var(--bookfont,20px);touch-action:pan-y;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;scroll-margin-top:calc(var(--rbarh,56px) + 12px)}
+#pinchBadge{position:fixed;top:calc(var(--rbarh,56px) + 14px);left:50%;transform:translateX(-50%);background:rgba(28,20,9,.88);color:#f5d97e;border:1px solid var(--gold);border-radius:999px;padding:6px 18px;font-size:17px;font-weight:bold;z-index:65;opacity:0;pointer-events:none;transition:opacity .2s;-webkit-user-select:none;user-select:none}
+#pinchBadge.on{opacity:1}
 #bookBody.editing p{outline:1px dashed var(--gold);outline-offset:3px;cursor:pointer}
 .sheet{position:fixed;inset:auto 0 0 0;background:var(--card);color:var(--ink);border-top:2px solid var(--gold);border-radius:18px 18px 0 0;padding:16px;z-index:80;max-height:78vh;overflow:auto;display:none}
 .sheet.on{display:block}

@@ -12,7 +12,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(!/(^|\n)\.cover\{/.test(appCss), 'لا صنف .cover عام في app.css يصادم غلاف الكتاب');
   ok(/\.bookcover\{height:118px/.test(appCss), 'بطاقة المكتبة صارت .bookcover');
   ok(!appCss.includes('</style>'), 'لا وسم </style> شارد في app.css');
-  ok(/#view-reader\.immersive \.rbar\{[^}]*translateY\(-110%\)/.test(appCss), 'CSS إخفاء الشريط في الوضع الصافي');
+  ok(/#view-reader\.immersive \.rbar[^{]*\{[^}]*translateY\(-110%\)/.test(appCss), 'CSS إخفاء الشريط في الوضع الصافي');
 
   const html = fs.readFileSync(path.join(WWW, 'index.html'), 'utf8');
   const dom = new JSDOM(html, { url: 'file:///android_asset/www/index.html', runScripts: 'outside-only', pretendToBeVisual: true });
