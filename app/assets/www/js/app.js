@@ -1052,16 +1052,36 @@
       openBook(id);
     })) { ocrConverting = null; closeSheet(); toast('قراءة الصفحات متاحة في تطبيق الهاتف'); }
   }
+  /* شارة «الحجم الطبيعي · النسبة٪»: تظهر عند تغيّر الحجم تكبيرًا أو
+     تصغيرًا ثم تختفي وحدها بعد ٢٫٥ ثانية إن لم تُنقر فلا تحجب الصفحة،
+     وتعود عند تغيير الحجم من جديد؛ السحب وحده لا يعيدها، ونقرتها
+     قبل اختفائها تعيد الحجم الطبيعي كما كان */
+  var zoomChipState = {};
+  function showZoomChip(id, scale) {
+    var chip = $(id);
+    if (!chip) return;
+    var st = zoomChipState[id] || (zoomChipState[id] = { scale: null, timer: null });
+    if (scale === 1) {
+      clearTimeout(st.timer); st.timer = null; st.scale = null;
+      chip.style.display = 'none';
+      return;
+    }
+    chip.textContent = 'الحجم الطبيعي · ' +
+      E.toArabicDigits(Math.round(scale * 100)) + '٪';
+    if (st.scale !== scale) {
+      st.scale = scale;
+      chip.style.display = 'block';
+      clearTimeout(st.timer);
+      st.timer = setTimeout(function () {
+        chip.style.display = 'none'; st.timer = null;
+      }, 2500);
+    }
+  }
   /* قرصة تكبير صفحة PDF وسحبها وهي مكبّرة */
   function applyPdfTransform() {
     if (!pdfCur) return;
     $('pdfImg').style.transform = 'translate(' + pdfCur.tx + 'px,' + pdfCur.ty + 'px) scale(' + pdfCur.scale + ')';
-    var chip = $('pdfZoomReset');
-    if (chip) {
-      chip.style.display = pdfCur.scale !== 1 ? 'block' : 'none';
-      chip.textContent = 'الحجم الطبيعي · ' +
-        E.toArabicDigits(Math.round(pdfCur.scale * 100)) + '٪';
-    }
+    showZoomChip('pdfZoomReset', pdfCur.scale);
   }
   $('pdfZoomReset').onclick = resetPdfZoom;
   var pdfTouch = null;
@@ -1494,8 +1514,7 @@
     paged.ty = Math.min(my, Math.max(-my, paged.ty));
   }
   function applyPagedZoom() {
-    var chip = $('pagedZoomReset');
-    if (!paged) { if (chip) chip.style.display = 'none'; return; }
+    if (!paged) { showZoomChip('pagedZoomReset', 1); return; }
     paged.pages.forEach(function (page, i) {
       var fit = page.querySelector('.wpage-fit');
       if (!fit) return;
@@ -1503,11 +1522,7 @@
         ? 'translate(' + paged.tx + 'px,' + paged.ty + 'px) scale(' + paged.zoom + ')'
         : '';
     });
-    if (chip) {
-      chip.style.display = paged.zoom !== 1 ? 'block' : 'none';
-      chip.textContent = 'الحجم الطبيعي · ' +
-        E.toArabicDigits(Math.round(paged.zoom * 100)) + '٪';
-    }
+    showZoomChip('pagedZoomReset', paged.zoom);
   }
   function resetPagedZoom() {
     if (!paged) return;
@@ -2110,15 +2125,45 @@
       speechSynthesis.speak(u);
     } else { stopTts(); toast('القراءة الصوتية غير متاحة في هذا الجهاز'); }
   }
+  /* نص الاستماع: فقرات وشعر وعناوين صفحات وتعليقات صور — قصيدة
+     الكاتب قد تكون كلها في تعليق صورة فلا يجدها بحث الفقرات وحده
+     فيقول «لا نص» والصفحة مليئة (لقطة Hilal «لا تتبع النفس») */
+  function ttsTextOf(el) {
+    var t;
+    if (el.classList && el.classList.contains('verse')) {
+      var lines = [];
+      el.querySelectorAll('span').forEach(function (sp) {
+        var x = sp.textContent.replace(/\s+/g, ' ').trim();
+        if (x) lines.push(x);
+      });
+      t = lines.join('، ');
+    } else t = el.textContent.replace(/[✦✧❁◆◇]/g, ' ').replace(/\s+/g, ' ').trim();
+    return t;
+  }
   $('rTts').onclick = function () {
     if (ttsOn) { stopTts(); return; }
     var paras = [];
-    $('bookBody').querySelectorAll('p,.verse').forEach(function (p) {
-      if (p.getBoundingClientRect().bottom > 0) {
-        var t = p.textContent.replace(/\s+/g, ' ').trim();
-        if (t) paras.push(t);
+    if (paged) {
+      /* نمط الصفحات: نص الصفحة الحالية ثم ما بعدها بترتيبها،
+         والفهرس يُتخطى؛ لا «لا نص» إلا إن خلت الحالية وما بعدها */
+      for (var i = paged.idx; i < paged.pages.length; i++) {
+        var page = paged.pages[i];
+        if (page.querySelector('.toc')) continue;
+        page.querySelectorAll('.cover h1,.cover .author,h2.ch,p,.verse,figcaption')
+          .forEach(function (el) {
+            var t = ttsTextOf(el);
+            if (t) paras.push(t);
+          });
       }
-    });
+    } else {
+      $('bookBody').querySelectorAll('h2:not(.toc-title),p,.verse,figcaption')
+        .forEach(function (el) {
+          if (el.getBoundingClientRect().bottom > 0) {
+            var t = ttsTextOf(el);
+            if (t) paras.push(t);
+          }
+        });
+    }
     if (!paras.length) { toast('لا نص للقراءة هنا'); return; }
     ttsQueue = paras; ttsOn = true;
     this.textContent = 'إيقاف'; this.classList.add('on');
