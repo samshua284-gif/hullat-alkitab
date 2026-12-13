@@ -1438,6 +1438,7 @@
     if (!paged) return;
     paged.idx = pagedWrap(i);
     resetPagedZoom(); /* كل صفحة تبدأ بحجمها الطبيعي الملائم */
+    clearEditTarget(); /* مربع التصحيح لا ينتقل لصفحة أخرى (1.24) */
     layoutPaged();
     saveProgress();
   }
@@ -1485,6 +1486,7 @@
       if (commit && paged.neighbor) {
         paged.idx = paged.neighbor.idx;
         resetPagedZoom();
+        clearEditTarget(); /* مربع التصحيح لا ينتقل لصفحة أخرى (1.24) */
       }
       layoutPaged();
       if (commit) saveProgress();
@@ -1702,7 +1704,12 @@
 
   /* نقرة على منطقة القراءة تخفي الشريط العلوي، وثانية تعيده */
   $('bookBody').addEventListener('click', function (ev) {
-    if (editing || currentView !== 'reader') return;
+    if (currentView !== 'reader') return;
+    /* 1.24: أثناء التصحيح نقرة فراغ الصفحة تخفي الشريط العلوي
+       وأشرطة النظام وتعيدهما، ونقرة الفقرة لتصحيحها وحدها —
+       كان شرط editing يمنع الإخفاء كليًا ما دام التصحيح مفتوحًا */
+    if (editing && ev.target.closest('p,.verse,h2') &&
+        !ev.target.closest('.toc')) return;
     if (Date.now() < suppressClickUntil) return;
     if ($('sheet').classList.contains('on')) return;
     if (ev.target.closest('a,button,input,textarea,select,mark')) return;
@@ -1899,12 +1906,20 @@
 
   /* ---------- التصحيح (المرحلة الرابعة) ---------- */
   var editing = false;
+  /* 1.24: مربع التصحيح لفقرة واحدة في صفحة واحدة؛ يُزال عند
+     التقليب وإغلاق الوضع فلا يظهر على الصفحات الأخرى */
+  function clearEditTarget() {
+    $('bookBody').querySelectorAll('.edit-target').forEach(function (e) {
+      e.classList.remove('edit-target');
+    });
+  }
   $('rEdit').onclick = function () {
     editing = !editing;
     $('bookBody').classList.toggle('editing', editing);
     this.classList.toggle('on', editing);
-    /* إغلاق التصحيح يعيد الصفحة لوضعها فورًا: لا سحب معلّق ولا تجميد */
-    if (!editing) { pagedSwipe = null; if (paged) layoutPaged(); }
+    /* إغلاق التصحيح يعيد الصفحة لوضعها فورًا: لا سحب معلّق ولا تجميد،
+       ويزيل مربع التصحيح من كل الصفحات */
+    if (!editing) { clearEditTarget(); pagedSwipe = null; if (paged) layoutPaged(); }
     toast(editing ? 'وضع التصحيح: انقر أي فقرة لتعديلها، والتمرير يقلّب الصفحات' : 'أُغلق وضع التصحيح');
   };
   $('bookBody').addEventListener('click', function (ev) {
@@ -1913,6 +1928,8 @@
     if (Date.now() < suppressClickUntil) return;
     var el = ev.target.closest('p,.verse,h2');
     if (!el || el.closest('.toc')) return;
+    clearEditTarget();
+    el.classList.add('edit-target');
     var original = el.textContent.replace(/\s+/g, ' ').trim();
     openSheet('<h3>تصحيح الفقرة</h3><textarea id="fixText">' + E.esc(original) + '</textarea>' +
       '<div class="row" style="padding:0"><button class="btn" id="fixSave">حفظ التصحيح</button>' +
@@ -1939,6 +1956,9 @@
     clone.querySelectorAll('style').forEach(function (s) { s.remove(); });
     /* أغلفة صفحات كتاب الكاتب وأرقامها عرض قراءة فقط، لا تُحفظ في النسخة */
     clone.querySelectorAll('.wpage-num').forEach(function (s) { s.remove(); });
+    clone.querySelectorAll('.edit-target').forEach(function (s) {
+      s.classList.remove('edit-target');
+    });
     ['.wpage-scale', '.wpage-fit', '.wpage'].forEach(function (sel) {
       clone.querySelectorAll(sel).forEach(function (p) {
         while (p.firstChild) p.parentNode.insertBefore(p.firstChild, p);
