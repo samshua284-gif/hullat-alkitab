@@ -257,7 +257,7 @@
       var w = img.size === 'small' ? '45%' : img.size === 'medium' ? '70%' : '100%';
       return '<figure style="text-align:center;margin:1rem 0"><img src="' + img.data + '" ' +
         'style="width:' + w + ';max-width:100%;border-radius:10px;border:1px solid #c9a227" alt=""/>' +
-        (img.caption ? '<figcaption style="font-size:.9em;color:#8a6d4a;margin-top:.4rem;white-space:pre-line">' + esc(img.caption) + '</figcaption>' : '') +
+        (img.caption ? '<figcaption style="font-size:.9em;color:inherit;margin-top:.4rem;white-space:pre-line">' + esc(img.caption) + '</figcaption>' : '') +
         '</figure>';
     }
     if (b.type === 'verse') {
@@ -281,7 +281,11 @@
     var out = ' style="';
     if (c.style) out += 'font-family:' + esc(s.font) +
       ';font-size:' + (s.size / 16) + 'rem;color:' + esc(s.color) +
-      ';background:' + esc(s.bg) + ';padding:1rem;border-radius:12px;';
+      ';background:' + esc(s.bg) + ';padding:1rem;border-radius:12px;' +
+      /* متغيرات متن الصفحة (1.30): قواعد المتن تأخذ لونها وخطها
+         صراحة لا وراثة وحدها، فلا تتغلب عليها قواعد قالب القراءة
+         (شعر بني وتعليق صورة بني ونص أزرق في محرر Hilal) */
+      '--wpc:' + esc(s.color) + ';--wpf:' + esc(s.font) + ';';
     /* لون عنوان الصفحة وحجمه مستقلان عن لون متنها وحجمه (1.17) */
     if (c.titleStyle) out += '--ptc:' + esc(c.titleStyle.color) +
       ';--pts:' + (+c.titleStyle.size || 28) + 'px;';
@@ -332,8 +336,13 @@
     var writerCSS = book.writer
       ? '\np.first::first-letter{font-size:inherit;color:inherit;font-weight:inherit}' +
         '\n.writer-chapter h2.ch{color:inherit}' +
-        '\n.writer-chapter .verse{color:inherit}' +
+        /* متن الصفحة كله — فقرات وشعر وتعليق صورة وإسناد — بلون
+           الصفحة وخطها صراحة وبقوة، لا بلون القالب (1.30) */
+        '\n.writer-chapter p,.writer-chapter .verse,.writer-chapter figcaption,' +
+        '.writer-chapter .isnad{color:var(--wpc) !important;font-family:var(--wpf)}' +
         '\n.writer-chapter .end{color:inherit}' +
+        /* «العنوان» فوق عنوان الكتاب بلون هادئ لا يزاحمه (1.30) */
+        '\n.cover .cover-label{color:#8a6d4a;font-size:1.05rem;margin-bottom:.2rem}' +
         '\n.cover h1.wtitle{color:var(--wtc);font-size:var(--wts)}' +
         '\n.cover .author.wauthor{color:var(--wac);font-size:var(--was)}' +
         '\n.writer-chapter h2.ch.ptitle{color:var(--ptc);font-size:var(--pts)}' +
@@ -348,7 +357,7 @@
       (book.authorStyle ? ' wauthor' : '') + '"' +
       titleVars(book.authorStyle, '--wac', '--was') + '>' + esc(book.author) + '</div>' : '';
     var cover = book.writer
-      ? titleH + '<div class="orn">✦ ❁ ✦</div>' +
+      ? '<div class="cover-label">العنوان</div>' + titleH + '<div class="orn">✦ ❁ ✦</div>' +
         (book.author ? '<div class="kicker">' + esc(book.kicker || 'من تأليف الكاتب') + '</div>' +
           authorH + '<div class="orn">✦ ❁ ✦</div>' : '')
       : '<div class="kicker">' + esc(book.kicker) + '</div>' + titleH +
@@ -378,7 +387,12 @@
         return 'html.printfit ' + sel.trim();
       }).join(',') + '{' + r[1] + '}';
     }).join('\n');
-    var inject = '<style>' + printCSS() + '\n' + fitRules + '</style>' +
+    /* كتاب منضّد قبل 1.30: متن صفحاته بلون قسمها صراحة في PDF،
+       وتعليق الصورة كان بلون بني مضمّن فيغلبه الإرث القوي */
+    var bodyRules = '\nsection.writer-chapter p,section.writer-chapter .verse,' +
+      'section.writer-chapter figcaption,section.writer-chapter .isnad' +
+      '{color:inherit !important}';
+    var inject = '<style>' + printCSS() + '\n' + fitRules + bodyRules + '</style>' +
       '<script>(function(){' +
       'document.body.classList.add("writer");' +
       /* غلاف قديم قبل 1.29 يتصلح عند التصدير: العنوان أولًا ثم
@@ -388,6 +402,11 @@
       'var h1=fr.querySelector("h1"),kk=fr.querySelector(".kicker"),' +
       'au=fr.querySelector(".author"),orns=fr.querySelectorAll(".orn");' +
       'if(h1)fr.insertBefore(h1,fr.firstChild);' +
+      /* «العنوان» فوق عنوان الكتاب في الغلاف القديم أيضًا (1.30) */
+      'if(h1&&!fr.querySelector(".cover-label")){var lb=document.createElement("div");' +
+      'lb.className="cover-label";lb.textContent="العنوان";' +
+      'lb.style.cssText="color:#8a6d4a;font-size:1.05rem;margin-bottom:.2rem";' +
+      'fr.insertBefore(lb,h1);}' +
       'if(kk&&au){fr.insertBefore(kk,au);}' +
       'if(orns.length&&h1)h1.after(orns[0]);}' +
       'var secs=document.querySelectorAll("section.writer-chapter");' +

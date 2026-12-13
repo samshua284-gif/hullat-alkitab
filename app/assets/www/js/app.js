@@ -1175,7 +1175,7 @@
       '#bookBody h2.toc-title,#bookBody .toc h2{margin:2.5rem 0 1rem;padding-top:2rem;' +
       'border-top:1px solid ' + t.gold + '}' +
       '#bookBody ul.toc,#bookBody .toc ol{padding:0;margin:0 0 2rem}' +
-      '#bookBody .orn,#bookBody .num,#bookBody .kicker{color:' + t.gold + ' !important}' +
+      '#bookBody .orn,#bookBody .num,#bookBody .kicker,#bookBody .cover-label{color:' + t.gold + ' !important}' +
       '#bookBody img{max-width:100%}' + writerOverride();
   }
   /* كتاب الكاتب في القارئ: لون صفحته وحجمها وخطها كما اختارها،
@@ -1195,7 +1195,13 @@
        المستقلين كما اختارها الكاتب (1.17)، في الغلاف والفهرس والصفحات */
     return css +
       '#bookBody section.writer-chapter h2{color:inherit !important}' +
-      '#bookBody section.writer-chapter .verse{color:inherit !important}' +
+      /* متن الصفحة كله بلونها وخطها كما في المحرر تمامًا (1.30):
+         فقرات وشعر وتعليق صورة وإسناد، بقوة تتغلب على لون قالب
+         القراءة البني الذي ظهر في لقطة Hilal */
+      '#bookBody section.writer-chapter p,#bookBody section.writer-chapter .verse,' +
+      '#bookBody section.writer-chapter figcaption,' +
+      '#bookBody section.writer-chapter .isnad{color:inherit !important;' +
+      'font-family:inherit !important}' +
       '#bookBody section.writer-chapter .end{color:inherit !important}' +
       '#bookBody .cover h1.wtitle{color:var(--wtc) !important;font-size:var(--wts) !important}' +
       '#bookBody .cover .author.wauthor{color:var(--wac) !important;font-size:var(--was) !important}' +
@@ -1347,6 +1353,14 @@
       var h1 = frame.querySelector('h1'), kicker = frame.querySelector('.kicker'),
         author = frame.querySelector('.author'), orns = frame.querySelectorAll('.orn');
       if (h1) frame.insertBefore(h1, frame.firstChild);
+      /* «العنوان» فوق عنوان الكتاب في الغلاف القديم أيضًا (1.30) */
+      if (h1 && !frame.querySelector('.cover-label')) {
+        var label = document.createElement('div');
+        label.className = 'cover-label';
+        label.textContent = 'العنوان';
+        label.style.cssText = 'color:#8a6d4a;font-size:1.05rem;margin-bottom:.2rem';
+        frame.insertBefore(label, h1);
+      }
       if (kicker && author) frame.insertBefore(kicker, author);
       if (orns.length && h1) h1.after(orns[0]);
     }
@@ -2152,6 +2166,9 @@
     var old = existingId && userBooks.filter(function (b) { return b.id === existingId; })[0];
     if (old) { /* إعادة تنضيد المسودة نفسها تحدّث نسختها لا تكرّرها */
       old.title = book.title; old.author = book.author; old.html = html;
+      /* نسخة تصحيح قديمة لا تتغلب على التنضيد الجديد (1.30):
+         كانت تُفتح بدل الجديدة فيظهر لون ونص ما قبل التعديل */
+      if (overrides[old.id]) { delete overrides[old.id]; store.set('overrides', overrides); }
       store.set('books', userBooks); renderLibrary(); return old.id;
     }
     var id = 'u' + Date.now().toString(36);

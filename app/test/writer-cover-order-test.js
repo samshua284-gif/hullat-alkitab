@@ -17,9 +17,11 @@ const book = {
 for (const [name, html] of [['القارئ', E.renderBookHTML(book, 'desert')],
                             ['PDF', E.printBookHTML(book, 'desert')]]) {
   const cover = html.slice(html.indexOf('class="cover"'), html.indexOf('class="toc"'));
-  const iT = cover.indexOf('قصيده في مهجر'), iK = cover.indexOf('من تأليف الكاتب'),
+  const iL = cover.indexOf('>العنوان<'),
+    iT = cover.indexOf('قصيده في مهجر'), iK = cover.indexOf('من تأليف الكاتب'),
     iA = cover.indexOf('هلال الدرعي');
-  ok(iT >= 0 && iT < iK && iK < iA, name + ': العنوان ثم من تأليف الكاتب ثم اسم الكاتب');
+  ok(iL >= 0 && iL < iT && iT < iK && iK < iA,
+    name + ': «العنوان» ثم عنوان الكتاب ثم من تأليف الكاتب ثم اسم الكاتب (1.30)');
   ok(!cover.includes('منضدة') && !cover.includes('class="note"'),
     name + ': لا «نسخة منضدة بحلة الكتاب» على الغلاف');
   ok((cover.match(/class="orn"/g) || []).length === 2, name + ': الزخارف باقية بينها');
@@ -51,8 +53,9 @@ const oldHtml = '<!DOCTYPE html><html lang="ar" dir="rtl"><head><style></style><
 const dom = new JSDOM(E.printFitHTML(oldHtml), { runScripts: 'dangerously' });
 const fr = dom.window.document.querySelector('.cover .frame');
 const texts = [...fr.children].map(el => el.textContent.trim());
-ok(texts[0] === 'قصيده في مهجر' && texts[2] === 'من تأليف الكاتب' &&
-   texts[3] === 'هلال الدرعي', 'PDF القديم: الترتيب الجديد عند التصدير: ' + texts.join(' | '));
+ok(texts[0] === 'العنوان' && texts[1] === 'قصيده في مهجر' &&
+   texts[3] === 'من تأليف الكاتب' && texts[4] === 'هلال الدرعي',
+   'PDF القديم: «العنوان» فوق العنوان والترتيب الجديد عند التصدير: ' + texts.join(' | '));
 ok(!fr.textContent.includes('منضدة') && !fr.querySelector('.note'),
   'PDF القديم: «نسخة منضدة» محذوفة عند التصدير');
 
