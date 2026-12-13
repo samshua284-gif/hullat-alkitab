@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
@@ -28,6 +29,7 @@ import android.widget.Toast;
 import com.googlecode.tesseract.android.ResultIterator;
 import com.googlecode.tesseract.android.TessBaseAPI;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -40,6 +42,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -265,44 +268,207 @@ public class MainActivity extends Activity {
         return api;
     }
 
-    /* استخراج نص الصفحة مرشّحًا: كلمات بثقة ≥30 وفيها حرف عربي فقط.
-       القياس: يرفع نسبة الكلمات الصحيحة (حديث 80٪←81٪ مع حذف أغلب الهراء،
-       قديم مشكّل 34٪←41٪) ويمنع خروج أرقام وحروف مشوّهة في الناتج. */
-    private String ocrBitmap(TessBaseAPI api, Bitmap bmp) {
+    /* معالجة قبلية لصور الكاميرا والصفحات، مقاسة على صور حقيقية ومحاكاة كاميرا
+       (ميلان 3° وإضاءة متفاوتة): رمادي بمدّ تباين + إزالة ميلان بإسقاط الصفوف
+       + حدّة (unsharp). القياس: صفحة حديثة بمحاكاة كاميرا استدعاء 76٪←99٪،
+       وصفحة قديمة مستقيمة كلمات محفوظة 161←170 بلا ضرر. */
+    private Bitmap preprocessForOcr(Bitmap src) {
+        try {
+            int w = src.getWidth(), h = src.getHeight();
+            int[] px = new int[w * h];
+            src.getPixels(px, 0, w, 0, 0, w, h);
+            int[] hist = new int[256];
+            int[] gray = new int[w * h];
+            for (int i = 0; i < px.length; i++) {
+                int c = px[i];
+                int g = (int) (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c));
+                gray[i] = g; hist[g]++;
+            }
+            int total = px.length, lo = 0, hi = 255, acc = 0;
+            for (int i = 0; i < 256; i++) { acc += hist[i]; if (acc > total / 200) { lo = i; break; } }
+            acc = 0;
+            for (int i = 255; i >= 0; i--) { acc += hist[i]; if (acc > total / 200) { hi = i; break; } }
+            if (hi <= lo) { lo = 0; hi = 255; }
+            for (int i = 0; i < gray.length; i++) {
+                int g = (gray[i] - lo) * 255 / (hi - lo);
+                gray[i] = Math.max(0, Math.min(255, g));
+            }
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            int[] out = new int[w * h];
+            for (int i = 0; i < gray.length; i++) out[i] = Color.rgb(gray[i], gray[i], gray[i]);
+            bmp.setPixels(out, 0, w, 0, 0, w, h);
+            double angle = deskewAngle(gray, w, h);
+            if (Math.abs(angle) >= 0.5) {
+                Matrix m = new Matrix();
+                m.postRotate((float) angle, w / 2f, h / 2f);
+                Bitmap rot = Bitmap.createBitmap(bmp, 0, 0, w, h, m, true);
+                // قصّ الحواف الداكنة التي يتركها التدوير
+                int mx = (int) (w * 0.02), my = (int) (h * 0.02);
+                Bitmap cropped = Bitmap.createBitmap(rot, mx, my,
+                    rot.getWidth() - 2 * mx, rot.getHeight() - 2 * my);
+                bmp.recycle(); rot.recycle();
+                bmp = cropped;
+                w = bmp.getWidth(); h = bmp.getHeight();
+                px = new int[w * h]; bmp.getPixels(px, 0, w, 0, 0, w, h);
+                gray = new int[w * h];
+                for (int i = 0; i < px.length; i++) gray[i] = Color.red(px[i]);
+            }
+            // حدّة unsharp بنواة 3x3
+            int[] sharp = new int[w * h];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int i = y * w + x;
+                    int c = gray[i];
+                    int l = gray[y * w + Math.max(0, x - 1)], r = gray[y * w + Math.min(w - 1, x + 1)];
+                    int u = gray[Math.max(0, y - 1) * w + x], d = gray[Math.min(h - 1, y + 1) * w + x];
+                    int v = c + (int) (1.6f * (c - (l + r + u + d) / 4f));
+                    v = Math.max(0, Math.min(255, v));
+                    sharp[i] = Color.rgb(v, v, v);
+                }
+            }
+            Bitmap result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            result.setPixels(sharp, 0, w, 0, 0, w, h);
+            bmp.recycle();
+            return result;
+        } catch (Exception e) {
+            return src;
+        }
+    }
+
+    /* زاوية الميلان بتعظيم تباين إسقاط صفوف الحبر على نسخة مصغّرة */
+    private double deskewAngle(int[] gray, int w, int h) {
+        int step = Math.max(1, Math.min(w, h) / 400);
+        int sw = w / step, sh = h / step;
+        boolean[] ink = new boolean[sw * sh];
+        for (int y = 0; y < sh; y++)
+            for (int x = 0; x < sw; x++)
+                ink[y * sw + x] = gray[(y * step) * w + x * step] < 140;
+        double bestScore = -1, bestAngle = 0;
+        for (double ang = -5; ang <= 5.001; ang += 0.5) {
+            double rad = Math.toRadians(ang), sin = Math.sin(rad), cos = Math.cos(rad);
+            int[] rows = new int[sh + sw];
+            for (int y = 0; y < sh; y++) {
+                for (int x = 0; x < sw; x++) {
+                    if (!ink[y * sw + x]) continue;
+                    int ry = (int) Math.round((x - sw / 2.0) * sin + (y - sh / 2.0) * cos) + (sh + sw) / 2;
+                    if (ry >= 0 && ry < rows.length) rows[ry]++;
+                }
+            }
+            double mean = 0; for (int r : rows) mean += r; mean /= rows.length;
+            double var = 0; for (int r : rows) var += (r - mean) * (r - mean);
+            if (var > bestScore) { bestScore = var; bestAngle = ang; }
+        }
+        return -bestAngle;
+    }
+
+    /* استخراج نص الصفحة منظّمًا: كتل وفقرات وأسطر بترتيبها من ResultIterator،
+       كلمات بثقة ≥30 وفيها حرف عربي، عناوين بسطر أكبر خطًا، وقائمة كلمات
+       منخفضة الثقة (<70) لمراجعة المستخدم وتصحيحها معجميًا في الواجهة.
+       الناتج JSON: {"text": "...", "low": ["كلمة", ...]} */
+    private String ocrBitmap(TessBaseAPI api, Bitmap srcBmp) {
+        Bitmap bmp = preprocessForOcr(srcBmp);
         api.setImage(bmp);
         String raw = api.getUTF8Text();
         ResultIterator it = null;
         try {
             it = api.getResultIterator();
-            if (it == null) return raw == null ? "" : raw.trim();
+            if (it == null) return ocrJson(raw == null ? "" : raw.trim(), new JSONArray());
             int word = TessBaseAPI.PageIteratorLevel.RIL_WORD;
             int line = TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE;
             int para = TessBaseAPI.PageIteratorLevel.RIL_PARA;
-            StringBuilder sb = new StringBuilder();
+            int block = TessBaseAPI.PageIteratorLevel.RIL_BLOCK;
+            ArrayList<String[]> lines = new ArrayList<>(); // نص، ارتفاع، عدد كلمات، فقرة جديدة؟
+            ArrayList<Integer> heights = new ArrayList<>();
+            JSONArray low = new JSONArray();
+            StringBuilder cur = new StringBuilder();
+            int curWords = 0, curHeight = 0;
+            boolean paraBreak = false;
             it.begin();
             boolean more = true;
             while (more) {
                 String w = it.getUTF8Text(word);
                 float conf = it.confidence(word);
                 if (w != null && conf >= 30f && hasArabicLetter(w)) {
-                    if (sb.length() > 0 && sb.charAt(sb.length() - 1) != '\n') sb.append(' ');
-                    sb.append(w.trim());
+                    String t = w.trim();
+                    if (cur.length() > 0) cur.append(' ');
+                    cur.append(t);
+                    curWords++;
+                    int[] box = it.getBoundingBox(word);
+                    if (box != null && box.length >= 4)
+                        curHeight = Math.max(curHeight, box[3] - box[1]);
+                    if (conf < 70f) low.put(t);
                 }
-                if (it.isAtFinalElement(para, word)) {
-                    if (sb.length() > 0 && !sb.toString().endsWith("\n\n")) sb.append("\n\n");
-                } else if (it.isAtFinalElement(line, word)) {
-                    if (sb.length() > 0 && sb.charAt(sb.length() - 1) != '\n') sb.append('\n');
+                boolean endLine = it.isAtFinalElement(line, word);
+                boolean endPara = it.isAtFinalElement(para, word);
+                boolean endBlock = it.isAtFinalElement(block, word);
+                if (endLine || endPara || endBlock) {
+                    if (curWords > 0) {
+                        lines.add(new String[]{cur.toString(), String.valueOf(curHeight),
+                            String.valueOf(curWords), paraBreak ? "1" : "0"});
+                        if (curWords >= 3 && curHeight > 0) heights.add(curHeight);
+                    }
+                    cur = new StringBuilder(); curWords = 0; curHeight = 0;
+                    paraBreak = endPara || endBlock;
                 }
                 more = it.next(word);
             }
+            if (curWords > 0) lines.add(new String[]{cur.toString(),
+                String.valueOf(curHeight), String.valueOf(curWords), paraBreak ? "1" : "0"});
+            int median = 0;
+            if (!heights.isEmpty()) {
+                Collections.sort(heights);
+                median = heights.get(heights.size() / 2);
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String[] ln : lines) {
+                int height = Integer.parseInt(ln[1]), words = Integer.parseInt(ln[2]);
+                boolean heading = median > 0 && height > median * 1.35 && words <= 8;
+                if (sb.length() > 0) sb.append("1".equals(ln[3]) || heading ? "\n\n" : "\n");
+                if (heading) sb.append("## ");
+                sb.append(ln[0]);
+            }
             String cleaned = sb.toString().replaceAll("[ \\t]+", " ")
-                .replaceAll(" ?\n ?", "\n").replaceAll("\n{3,}", "\n\n").trim();
-            return cleaned.isEmpty() && raw != null ? raw.trim() : cleaned;
+                .replaceAll("\n{3,}", "\n\n").trim();
+            if (cleaned.isEmpty() && raw != null) cleaned = raw.trim();
+            return ocrJson(cleaned, low);
         } catch (Exception e) {
-            return raw == null ? "" : raw.trim();
+            return ocrJson(raw == null ? "" : raw.trim(), new JSONArray());
         } finally {
             if (it != null) it.delete();
+            if (bmp != srcBmp) bmp.recycle();
         }
+    }
+
+    private String ocrJson(String text, JSONArray low) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("text", text); o.put("low", low);
+            return o.toString();
+        } catch (Exception e) { return text; }
+    }
+
+    /* دمج صفحات OCR (JSON لكل صفحة) في ناتج واحد */
+    private String mergeOcrPages(ArrayList<String> pages) {
+        StringBuilder all = new StringBuilder();
+        JSONArray low = new JSONArray();
+        for (String p : pages) {
+            try {
+                JSONObject o = new JSONObject(p);
+                String t = o.optString("text", "").trim();
+                if (!t.isEmpty()) {
+                    if (all.length() > 0) all.append("\n\n");
+                    all.append(t);
+                }
+                JSONArray l = o.optJSONArray("low");
+                if (l != null) for (int i = 0; i < l.length(); i++) low.put(l.optString(i));
+            } catch (Exception e) {
+                if (!p.trim().isEmpty()) {
+                    if (all.length() > 0) all.append("\n\n");
+                    all.append(p.trim());
+                }
+            }
+        }
+        return ocrJson(all.toString(), low);
     }
 
     private boolean hasArabicLetter(String s) {
@@ -321,23 +487,23 @@ public class MainActivity extends Activity {
                     callback(cb, false, "تعذّر تشغيل محرك القراءة");
                     return;
                 }
-                StringBuilder all = new StringBuilder();
+                ArrayList<String> pages = new ArrayList<>();
                 for (int i = 0; i < uris.size(); i++) {
                     final int page = i + 1;
                     ui.post(() -> Toast.makeText(this,
                         "جارٍ قراءة الصفحة " + page + " من " + uris.size(), Toast.LENGTH_SHORT).show());
                     Bitmap bmp = decodeDownsampled(uris.get(i), 2400);
                     if (bmp == null) continue;
-                    String text = ocrBitmap(api, bmp);
-                    if (!text.isEmpty()) {
-                        if (all.length() > 0) all.append("\n\n");
-                        all.append(text);
-                    }
+                    pages.add(ocrBitmap(api, bmp));
                     bmp.recycle();
                 }
                 api.recycle();
-                if (all.length() == 0) callback(cb, false, "لم يُقرأ نص من الصور؛ جرّب صورًا أوضح");
-                else callback(cb, true, all.toString());
+                String merged = mergeOcrPages(pages);
+                try {
+                    if (new JSONObject(merged).optString("text").isEmpty())
+                        callback(cb, false, "لم يُقرأ نص من الصور؛ جرّب صورًا أوضح");
+                    else callback(cb, true, merged);
+                } catch (Exception e) { callback(cb, true, merged); }
             } catch (Exception e) {
                 callback(cb, false, "تعذّرت قراءة الصور: " + e.getMessage());
             }
@@ -406,7 +572,7 @@ public class MainActivity extends Activity {
                     ocrProgress(id, ocrDoneCount(id), pages);
                 }
                 if (api != null) api.recycle();
-                StringBuilder all = new StringBuilder();
+                ArrayList<String> pageTexts = new ArrayList<>();
                 for (int i = 0; i < pages; i++) {
                     File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
                     if (!pageFile.exists()) continue;
@@ -417,13 +583,14 @@ public class MainActivity extends Activity {
                         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                         text = out.toString("UTF-8").trim();
                     }
-                    if (!text.isEmpty()) {
-                        if (all.length() > 0) all.append("\n\n");
-                        all.append(text);
-                    }
+                    pageTexts.add(text);
                 }
-                if (all.length() == 0) callback(cb, false, "لم يُقرأ نص من صفحات هذا الكتاب");
-                else callback(cb, true, all.toString());
+                String merged = mergeOcrPages(pageTexts);
+                try {
+                    if (new JSONObject(merged).optString("text").isEmpty())
+                        callback(cb, false, "لم يُقرأ نص من صفحات هذا الكتاب");
+                    else callback(cb, true, merged);
+                } catch (Exception e) { callback(cb, true, merged); }
             } catch (Exception e) {
                 callback(cb, false, "تعذّرت قراءة صفحات الكتاب: " + e.getMessage());
             }

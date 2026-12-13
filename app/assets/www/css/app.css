@@ -124,3 +124,9 @@ input[type=range]{width:calc(100% - 32px);margin:6px 16px;accent-color:var(--acc
 /* تقدم تحويل الكتاب المصوّر */
 .ocrprog{height:12px;background:rgba(201,162,39,.25);border-radius:6px;overflow:hidden;margin:14px 0 8px}
 .ocrprog i{display:block;height:12px;background:var(--gold);border-radius:6px;width:0;transition:width .3s}
+/* مراجعة كلمات OCR المشكوك فيها */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.chip{font:inherit;font-size:15px;padding:6px 14px;border-radius:16px;cursor:pointer;
+  background:rgba(201,162,39,.14);color:var(--ink);border:1.5px dashed var(--gold);
+  text-decoration:underline dotted}
+.chip.alt-chip{border-style:solid;text-decoration:none;background:rgba(201,162,39,.3)}

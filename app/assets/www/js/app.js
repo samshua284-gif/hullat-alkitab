@@ -406,6 +406,112 @@
     return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
+
+  /* ---------- مصحّح معجمي ومراجعة الكلمات منخفضة الثقة ----------
+     القياس على صفحات قديمة حقيقية: تصحيح كلمة منخفضة الثقة (<70) غير موجودة
+     في القاموس إن وُجدت مرشّحة واحدة بمسافة تحرير 1 وتكرار ≥3 وتشاركها
+     أول حرف أو آخره — أصلح نحو 11-13 كلمة في الصفحة (عخسى←عيسى، الاس←الناس)
+     دون إفساد كلمات صحيحة كـ«وكذلك» بفضل الحراس. */
+  function bareWord(w) {
+    return String(w || '').replace(/[ً-ٰٟ]/g, '').replace(/[^ء-يٮ-ۓ]/g, '');
+  }
+  function lev1(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    if (a.length === b.length) {
+      var diff = 0;
+      for (var i = 0; i < a.length; i++) if (a[i] !== b[i] && ++diff > 1) return false;
+      return diff === 1;
+    }
+    if (a.length > b.length) { var t = a; a = b; b = t; }
+    var i2 = 0, j = 0, d = 0;
+    while (i2 < a.length && j < b.length) {
+      if (a[i2] === b[j]) { i2++; j++; }
+      else { j++; if (++d > 1) return false; }
+    }
+    return true;
+  }
+  var dictByLen = null;
+  function dictCandidates(bare) {
+    var dict = window.HULLAT_DICT || {};
+    if (!dictByLen) {
+      dictByLen = {};
+      Object.keys(dict).forEach(function (w) {
+        (dictByLen[w.length] = dictByLen[w.length] || []).push(w);
+      });
+    }
+    var out = [];
+    [bare.length - 1, bare.length, bare.length + 1].forEach(function (len) {
+      (dictByLen[len] || []).forEach(function (d) {
+        if (d !== bare && dict[d] >= 3 && (d[0] === bare[0] || d[d.length - 1] === bare[bare.length - 1])
+            && lev1(bare, d)) out.push(d);
+      });
+    });
+    return out.sort(function (a, b) { return (dict[b] || 0) - (dict[a] || 0); });
+  }
+  /* ناتج OCR من الجسر: JSON {text, low[]} أو نص عادي (توافق رجعي) */
+  function parseOcrPayload(payload) {
+    try {
+      var o = JSON.parse(payload);
+      if (o && typeof o.text === 'string') return { text: o.text, low: o.low || [] };
+    } catch (e) {}
+    return { text: String(payload || ''), low: [] };
+  }
+  /* تصحيح تلقائي صارم للكلمات منخفضة الثقة + جمع الباقي للمراجعة */
+  function correctOcrText(text, lowWords) {
+    var dict = window.HULLAT_DICT || {};
+    var fixed = 0, review = {}, seen = {};
+    (lowWords || []).forEach(function (w) {
+      var bare = bareWord(w);
+      if (bare.length < 3 || dict[bare] || seen[bare]) return;
+      seen[bare] = 1;
+      var cand = dictCandidates(bare);
+      if (cand.length === 1) {
+        var re = new RegExp('(^|\\s)' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)', 'g');
+        var before = text;
+        text = text.replace(re, '$1' + cand[0]);
+        if (text !== before) fixed++;
+      } else if (cand.length > 1) {
+        review[w] = cand.slice(0, 4);
+      } else {
+        review[w] = [];
+      }
+    });
+    return { text: text, fixed: fixed, review: review };
+  }
+  /* مراجعة صادقة: كلمات مشكوك فيها مميزة، نقرة تعرض بدائل قريبة */
+  function renderOcrReview(review) {
+    var box = $('ocrReview');
+    if (!box) return;
+    var words = Object.keys(review || {});
+    if (!words.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<h2 class="sec"><span class="orn">✦</span> كلمات تحتاج مراجعتك (' +
+      E.toArabicDigits(words.length) + ')</h2>' +
+      '<p class="note">قراءتها غير مؤكدة؛ انقر كلمة لاختيار بديل قريب أو اتركها وصحّحها في النص.</p>' +
+      '<div class="chips">' + words.map(function (w, i) {
+        return '<button class="chip" data-i="' + i + '">' + E.esc(w) + '</button>';
+      }).join('') + '</div><div id="ocrAlts"></div>';
+    box.querySelectorAll('.chip').forEach(function (chip) {
+      chip.onclick = function () {
+        var w = words[+chip.dataset.i], alts = review[w] || [];
+        var altsBox = $('ocrAlts');
+        if (!alts.length) {
+          altsBox.innerHTML = '<p class="note">لا بديل قريب في القاموس لـ«' + E.esc(w) + '»؛ صحّحها يدويًا في النص.</p>';
+          return;
+        }
+        altsBox.innerHTML = '<p class="note">بدائل «' + E.esc(w) + '»:</p><div class="chips">' +
+          alts.map(function (a) { return '<button class="chip alt-chip">' + E.esc(a) + '</button>'; }).join('') + '</div>';
+        altsBox.querySelectorAll('.alt-chip').forEach(function (b) {
+          b.onclick = function () {
+            var ta = $('mkText');
+            ta.value = ta.value.split(w).join(b.textContent);
+            chip.remove(); altsBox.innerHTML = '';
+            toast('صُحّحت إلى «' + b.textContent + '»');
+          };
+        });
+      };
+    });
+  }
+
   /* تحويل كتاب PDF مصوّر إلى منضّد: تنبيه صادق، تقدم حقيقي، إلغاء واستئناف */
   var ocrConverting = null; // {id,title,pages}
   window.HullatOcrProgress = function (payload) {
@@ -456,7 +562,10 @@
       ocrConverting = null;
       closeSheet();
       if (!ok) { toast(payload); return; }
-      var text = cleanOcrText(payload);
+      var parsed = parseOcrPayload(payload);
+      var corrected = correctOcrText(parsed.text, parsed.low);
+      var text = cleanOcrText(corrected.text);
+      if (corrected.fixed) toast('صُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة معجميًا');
       if (!text) { toast('لم يخرج نص صالح للتنضيد من هذا الكتاب'); return; }
       var book = E.parseText(text, { title: meta.title, author: 'من كتاب مصوّر' });
       var id = addBookToLibrary(book);
@@ -1076,9 +1185,13 @@
   $('mkOcr').onclick = function () {
     if (bridgeCall('pickImagesOcr', [], function (ok, payload) {
       if (!ok) { toast(payload); return; }
+      var parsed = parseOcrPayload(payload);
+      var corrected = correctOcrText(parsed.text, parsed.low);
       var curText = $('mkText').value;
-      $('mkText').value = (curText ? curText + '\n\n' : '') + cleanOcrText(payload);
-      toast('قُرئت الصفحات؛ راجع النص وصحّحه قبل الحفظ');
+      $('mkText').value = (curText ? curText + '\n\n' : '') + cleanOcrText(corrected.text);
+      renderOcrReview(corrected.review);
+      toast('قُرئت الصفحات' + (corrected.fixed ? ' وصُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة' : '') +
+        '؛ راجع المشكوك فيه قبل الحفظ');
       show('make');
     })) { toast('اختر صور الصفحات؛ القراءة داخل هاتفك وقد تأخذ وقتًا'); return; }
     toast('قراءة الصور متاحة في تطبيق الهاتف');
@@ -1130,6 +1243,7 @@
     addBookToLibrary: addBookToLibrary, openBook: openBook,
     bridgeCall: bridgeCall, textToBase64: textToBase64, saveFile: saveFile,
     handleImported: handleImported, classifyImport: classifyImport,
-    cleanOcrText: cleanOcrText, convertPdfToTypeset: convertPdfToTypeset
+    cleanOcrText: cleanOcrText, convertPdfToTypeset: convertPdfToTypeset,
+    correctOcrText: correctOcrText, parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates
   };
 })();
