@@ -96,7 +96,9 @@
                .replace(/^#\s+/gm, '')
                .replace(/^~~/gm, '')
                .replace(/PageV\d+P\d+/g, '')
-               .replace(/\bms\d+\b/g, '');
+               .replace(/\bms\d+\b/g, '')
+               // فواصل صفحات قراءة الصور: علامة للمحرر فقط، لا تدخل الكتاب
+               .replace(/^—+\s*نهاية الصفحة\s*[0-9٠-٩]*\s*—+$/gm, '');
     var lines = text.split('\n');
     var chapters = [];
     var cur = null;

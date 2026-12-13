@@ -54,6 +54,8 @@ body.theme-modern .nav button.on{color:#1458d4}
 label.f{display:block;margin:14px 16px 4px;font-size:15px;color:var(--accent);font-weight:bold}
 input[type=text],textarea,select{width:calc(100% - 32px);margin:0 16px;padding:10px 12px;border:1.5px solid var(--gold);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
 textarea{min-height:130px;line-height:1.9}
+#mkText{height:52vh;min-height:300px;overflow-y:auto;resize:vertical}
+#mkCount{text-align:left;margin:2px 0 0}
 .row{display:flex;gap:10px;padding:0 16px;flex-wrap:wrap}
 .row .btn{flex:1;text-align:center}
 .themes{display:flex;gap:10px;padding:0 16px}

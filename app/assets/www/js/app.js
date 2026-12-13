@@ -432,13 +432,18 @@
       if (arabic < 3) return;
       if (letters && arabic / letters < 0.6) return;
       var words = t.split(/\s+/).filter(function (w) { return /[ء-يٮ-ۓ]/.test(w); });
-      if (words.length < 2) return;
-      /* سطر أغلب كلماته حرف أو حرفان ليست كلمات عربية قصيرة معروفة: هراء */
+      /* كلمة واحدة حقيقية (عنوان أو آخر سطر: «بلغت») تبقى؛ قياس 1.7:
+         حذفها كان يقطع أسطرًا صحيحة، والهراء الصرف تحذفه القواعد الأخرى */
+      if (words.length < 2 &&
+          !(words.length === 1 && (words[0].match(/[ء-يٮ-ۓ]/g) || []).length >= 3)) return;
+      /* سطر أغلب كلماته حرف أو حرفان ليست كلمات عربية قصيرة معروفة: هراء.
+         العتبة 0.6 لا 0.4 (قياس 1.7: 0.4 حذفت أسطرًا حقيقية منخفضة الثقة) */
       var tiny = words.filter(function (w) {
         var bare = w.replace(/[ً-ٰٟ]/g, '').replace(/[^ء-يٮ-ۓ]/g, '');
-        return bare.length <= 2 && !SHORT_OK[bare];
+        /* هراء: كلمة قصيرة مجهولة أو حرف واحد مكرر (ووو، ههه) */
+        return (bare.length <= 2 && !SHORT_OK[bare]) || /^(.)\1+$/.test(bare);
       }).length;
-      if (words.length >= 4 && tiny / words.length > 0.4) return;
+      if (words.length >= 4 && tiny / words.length > 0.6) return;
       kept.push(t.replace(/\s+/g, ' '));
     });
     return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -522,10 +527,12 @@
     if (!box) return;
     var words = Object.keys(review || {});
     if (!words.length) { box.innerHTML = ''; return; }
+    var shown = words.slice(0, 80);
     box.innerHTML = '<h2 class="sec"><span class="orn">✦</span> كلمات تحتاج مراجعتك (' +
       E.toArabicDigits(words.length) + ')</h2>' +
-      '<p class="note">قراءتها غير مؤكدة؛ انقر كلمة لاختيار بديل قريب أو اتركها وصحّحها في النص.</p>' +
-      '<div class="chips">' + words.map(function (w, i) {
+      '<p class="note">قراءتها غير مؤكدة وبقيت في النص كما هي؛ انقر كلمة لاختيار بديل قريب أو اتركها وصحّحها في النص.' +
+      (words.length > shown.length ? ' تُعرض أول ' + E.toArabicDigits(shown.length) + ' منها.' : '') + '</p>' +
+      '<div class="chips">' + shown.map(function (w, i) {
         return '<button class="chip" data-i="' + i + '">' + E.esc(w) + '</button>';
       }).join('') + '</div><div id="ocrAlts"></div>';
     box.querySelectorAll('.chip').forEach(function (chip) {
@@ -541,7 +548,7 @@
         altsBox.querySelectorAll('.alt-chip').forEach(function (b) {
           b.onclick = function () {
             var ta = $('mkText');
-            ta.value = ta.value.split(w).join(b.textContent);
+            ta.value = ta.value.split(w).join(b.textContent); updateMkCount();
             chip.remove(); altsBox.innerHTML = '';
             toast('صُحّحت إلى «' + b.textContent + '»');
           };
@@ -1260,6 +1267,26 @@
   };
 
   /* ---------- المرحلة الثالثة والخامسة: صناعة كتاب ---------- */
+  /* عدّاد نص الكتاب: أسطر وكلمات، حتى يعرف القارئ أن النص كامل لا مقطوع */
+  function updateMkCount() {
+    var ta = $('mkText'), el = $('mkCount');
+    if (!ta || !el) return;
+    var v = ta.value;
+    if (!v.trim()) { el.textContent = 'النص فارغ'; return; }
+    var lines = v.split('\n').filter(function (l) { return l.trim(); }).length;
+    var words = v.split(/\s+/).filter(Boolean).length;
+    el.textContent = E.toArabicDigits(lines) + ' سطرًا · ' +
+      E.toArabicDigits(words) + ' كلمة';
+  }
+  /* وضع نص في المحرر وعرضه من أوله لا من وسطه (لقطة Hilal: أول سطر مقصوص) */
+  function setMkText(v) {
+    var ta = $('mkText');
+    ta.value = v;
+    ta.scrollTop = 0;
+    try { ta.setSelectionRange(0, 0); } catch (e) {}
+    updateMkCount();
+  }
+  $('mkText').addEventListener('input', updateMkCount);
   function makeBookFromForm() {
     var title = $('mkTitle').value.trim() || 'كتاب بلا عنوان';
     return E.parseText($('mkText').value, { title: title, author: $('mkAuthor').value.trim() });
@@ -1268,7 +1295,7 @@
     if (bridgeCall('pickTextFile', [], function (ok, payload) {
       if (!ok) { toast(payload); return; }
       var data = JSON.parse(payload);
-      $('mkText').value = data.text;
+      setMkText(data.text);
       if (!$('mkTitle').value) $('mkTitle').value = data.name.replace(/\.[^.]+$/, '');
       toast('استُورد الملف: ' + data.name);
     })) return;
@@ -1276,7 +1303,7 @@
     inp.onchange = function () {
       var f = inp.files[0]; if (!f) return;
       f.text().then(function (t) {
-        $('mkText').value = t;
+        setMkText(t);
         if (!$('mkTitle').value) $('mkTitle').value = f.name.replace(/\.[^.]+$/, '');
       });
     };
@@ -1288,7 +1315,7 @@
       var parsed = parseOcrPayload(payload);
       var corrected = correctOcrText(parsed.text, parsed.low);
       var curText = $('mkText').value;
-      $('mkText').value = (curText ? curText + '\n\n' : '') + cleanOcrText(corrected.text);
+      setMkText((curText ? curText + '\n\n' : '') + cleanOcrText(corrected.text));
       renderOcrReview(corrected.review);
       toast('قُرئت الصفحات' + (corrected.fixed ? ' وصُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة' : '') +
         '؛ راجع المشكوك فيه قبل الحفظ');
@@ -1357,6 +1384,7 @@
     bridgeCall: bridgeCall, textToBase64: textToBase64, saveFile: saveFile,
     handleImported: handleImported, classifyImport: classifyImport,
     cleanOcrText: cleanOcrText, convertPdfToTypeset: convertPdfToTypeset,
-    correctOcrText: correctOcrText, parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates
+    correctOcrText: correctOcrText, parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates,
+    updateMkCount: updateMkCount, setMkText: setMkText
   };
 })();

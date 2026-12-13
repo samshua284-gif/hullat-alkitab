@@ -237,6 +237,46 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* قصّ هوامش الصفحة البيضاء الزائدة حتى تملأ الشاشة بلا فراغ علوي/سفلي:
+       كشف حدود الحبر (رمادي <200) في الصفوف والأعمدة، مع وسادة أمان 1.5٪
+       من العرض حول المحتوى فلا يُقصّ أي حرف. صفحة فارغة أو هامش صغير تُترك. */
+    private Bitmap trimWhiteMargins(Bitmap src) {
+        try {
+            int w = src.getWidth(), h = src.getHeight();
+            int[] px = new int[w * h];
+            src.getPixels(px, 0, w, 0, 0, w, h);
+            int top = h, bottom = -1, left = w, right = -1;
+            for (int y = 0; y < h; y++) {
+                int rowInk = 0;
+                for (int x = 0; x < w; x++) {
+                    int c = px[y * w + x];
+                    int g = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000;
+                    if (g < 200) {
+                        rowInk++;
+                        if (x < left) left = x;
+                        if (x > right) right = x;
+                    }
+                }
+                /* صف فيه حبر حقيقي لا غبار مسح متفرق */
+                if (rowInk >= Math.max(3, w / 500)) {
+                    if (y < top) top = y;
+                    bottom = y;
+                }
+            }
+            if (bottom < 0 || right < 0) return src;
+            int pad = Math.max(8, (int) (w * 0.015));
+            left = Math.max(0, left - pad); right = Math.min(w - 1, right + pad);
+            top = Math.max(0, top - pad); bottom = Math.min(h - 1, bottom + pad);
+            int cw = right - left + 1, ch = bottom - top + 1;
+            if (cw >= w * 0.97 && ch >= h * 0.97) return src;
+            Bitmap cropped = Bitmap.createBitmap(src, left, top, cw, ch);
+            src.recycle();
+            return cropped;
+        } catch (Exception e) {
+            return src;
+        }
+    }
+
     private String readUriText(Uri uri, int cap) throws Exception {
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -362,8 +402,12 @@ public class MainActivity extends Activity {
     }
 
     /* استخراج نص الصفحة منظّمًا: كتل وفقرات وأسطر بترتيبها من ResultIterator،
-       كلمات بثقة ≥30 وفيها حرف عربي، عناوين بسطر أكبر خطًا، وقائمة كلمات
-       منخفضة الثقة (<70) لمراجعة المستخدم وتصحيحها معجميًا في الواجهة.
+       كلمات عربية بثقة ≥10 (قياس 1.7 على صفحات حقيقية: عتبة 30 كانت تحذف
+       26-29٪ من الكلمات العربية في الخط القديم و12٪ في الحديث، فتظهر الأسطر
+       مقطوعة؛ عتبة 10 رفعت الاستدعاء 63-66٪←74-75٪ قديمًا و88٪←100٪ حديثًا)،
+       عناوين بسطر أكبر خطًا، وقائمة كلمات منخفضة الثقة (<70) تبقى في النص
+       معلَّمة لمراجعة المستخدم وتصحيحها معجميًا في الواجهة لا محذوفة بصمت.
+       المحذوف فقط هراء بلا حرف عربي أو بثقة دون 10.
        الناتج JSON: {"text": "...", "low": ["كلمة", ...]} */
     private String ocrBitmap(TessBaseAPI api, Bitmap srcBmp) {
         Bitmap bmp = preprocessForOcr(srcBmp);
@@ -388,7 +432,7 @@ public class MainActivity extends Activity {
             while (more) {
                 String w = it.getUTF8Text(word);
                 float conf = it.confidence(word);
-                if (w != null && conf >= 30f && hasArabicLetter(w)) {
+                if (w != null && conf >= 10f && hasArabicLetter(w)) {
                     String t = w.trim();
                     if (cur.length() > 0) cur.append(' ');
                     cur.append(t);
@@ -447,17 +491,22 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return text; }
     }
 
-    /* دمج صفحات OCR (JSON لكل صفحة) في ناتج واحد */
+    /* دمج صفحات OCR (JSON لكل صفحة) في ناتج واحد متراكم كامل،
+       بفاصل صفحة واضح بين الصفحات (يتجاهله محرك التنضيد فلا يدخل الكتاب) */
     private String mergeOcrPages(ArrayList<String> pages) {
         StringBuilder all = new StringBuilder();
         JSONArray low = new JSONArray();
+        int pageNo = 0, lastAppended = 0;
         for (String p : pages) {
+            pageNo++;
             try {
                 JSONObject o = new JSONObject(p);
                 String t = o.optString("text", "").trim();
                 if (!t.isEmpty()) {
-                    if (all.length() > 0) all.append("\n\n");
+                    if (all.length() > 0)
+                        all.append("\n\n—— نهاية الصفحة ").append(lastAppended).append(" ——\n\n");
                     all.append(t);
+                    lastAppended = pageNo;
                 }
                 JSONArray l = o.optJSONArray("low");
                 if (l != null) for (int i = 0; i < l.length(); i++) low.put(l.optString(i));
@@ -683,7 +732,8 @@ public class MainActivity extends Activity {
                         pages = renderer.getPageCount();
                     }
                     int idx = Math.max(0, Math.min(page, pages - 1));
-                    Bitmap bmp = renderPdfPage(file, idx, Math.max(400, Math.min(width, 2200)));
+                    Bitmap bmp = trimWhiteMargins(
+                        renderPdfPage(file, idx, Math.max(400, Math.min(width, 2200))));
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
                     bmp.compress(Bitmap.CompressFormat.JPEG, 82, out);
                     bmp.recycle();
