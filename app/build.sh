@@ -9,7 +9,7 @@ SRC="$HOME/workspace/hullat-alkitab/app"
 WORK="$HOME/workspace/hullat-alkitab-app"
 BUILD="$WORK/build"
 DEPS="$WORK/deps"
-OUT="$WORK/hullat-alkitab-1.30.apk"
+OUT="$WORK/hullat-alkitab-1.31.apk"
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD/assets/www" "$BUILD/assets/tessdata" "$BUILD/classes" "$BUILD/dex" "$BUILD/lib"
@@ -30,7 +30,7 @@ cp -r "$BUILD/jni/arm64-v8a" "$BUILD/jni/armeabi-v7a" "$BUILD/lib/"
 "$BT/aapt2" link -o "$BUILD/unsigned.apk" -I "$ANDROID_JAR" \
   --manifest "$SRC/AndroidManifest.xml" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 31 --version-name 1.30 \
+  --version-code 32 --version-name 1.31 \
   -A "$BUILD/assets" "$BUILD/res.zip"
 
 # ترجمة جافا

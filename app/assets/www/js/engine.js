@@ -341,8 +341,8 @@
         '\n.writer-chapter p,.writer-chapter .verse,.writer-chapter figcaption,' +
         '.writer-chapter .isnad{color:var(--wpc) !important;font-family:var(--wpf)}' +
         '\n.writer-chapter .end{color:inherit}' +
-        /* «العنوان» فوق عنوان الكتاب بلون هادئ لا يزاحمه (1.30) */
-        '\n.cover .cover-label{color:#8a6d4a;font-size:1.05rem;margin-bottom:.2rem}' +
+        /* «العنوان» فوق عنوان الكتاب مباشرة باللون الزيتوني (1.31) */
+        '\n.cover .cover-label{color:#6b7c2e;font-size:1.05rem;margin-bottom:.2rem}' +
         '\n.cover h1.wtitle{color:var(--wtc);font-size:var(--wts)}' +
         '\n.cover .author.wauthor{color:var(--wac);font-size:var(--was)}' +
         '\n.writer-chapter h2.ch.ptitle{color:var(--ptc);font-size:var(--pts)}' +
@@ -401,12 +401,16 @@
       'if(fr){var nt=fr.querySelector(".note");if(nt)nt.remove();' +
       'var h1=fr.querySelector("h1"),kk=fr.querySelector(".kicker"),' +
       'au=fr.querySelector(".author"),orns=fr.querySelectorAll(".orn");' +
-      'if(h1)fr.insertBefore(h1,fr.firstChild);' +
-      /* «العنوان» فوق عنوان الكتاب في الغلاف القديم أيضًا (1.30) */
-      'if(h1&&!fr.querySelector(".cover-label")){var lb=document.createElement("div");' +
-      'lb.className="cover-label";lb.textContent="العنوان";' +
-      'lb.style.cssText="color:#8a6d4a;font-size:1.05rem;margin-bottom:.2rem";' +
-      'fr.insertBefore(lb,h1);}' +
+      /* «العنوان» زيتونية فوق عنوان الكتاب مباشرة أعلى الغلاف
+         (1.31): غلاف 1.30 كانت فيه قبل العنوان فيدفعها نقل
+         العنوان لأول الغلاف تحت الزخرفة كما في لقطة Hilal،
+         فالترتيب يُفرض كاملًا: هي أولًا ثم العنوان بعدها */
+      'var lb=fr.querySelector(".cover-label");' +
+      'if(h1&&!lb){lb=document.createElement("div");' +
+      'lb.className="cover-label";lb.textContent="العنوان";}' +
+      'if(lb){lb.style.cssText="color:#6b7c2e;font-size:1.05rem;margin-bottom:.2rem";' +
+      'fr.insertBefore(lb,fr.firstChild);}' +
+      'if(h1&&lb)lb.after(h1);else if(h1)fr.insertBefore(h1,fr.firstChild);' +
       'if(kk&&au){fr.insertBefore(kk,au);}' +
       'if(orns.length&&h1)h1.after(orns[0]);}' +
       'var secs=document.querySelectorAll("section.writer-chapter");' +

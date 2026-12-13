@@ -1194,6 +1194,8 @@
     /* عنوان الكتاب واسم الكاتب وعنوان الصفحة كلٌّ بلونه وحجمه
        المستقلين كما اختارها الكاتب (1.17)، في الغلاف والفهرس والصفحات */
     return css +
+      /* «العنوان» فوق عنوان الكتاب باللون الزيتوني (1.31) */
+      '#bookBody .cover .cover-label{color:#6b7c2e !important}' +
       '#bookBody section.writer-chapter h2{color:inherit !important}' +
       /* متن الصفحة كله بلونها وخطها كما في المحرر تمامًا (1.30):
          فقرات وشعر وتعليق صورة وإسناد، بقوة تتغلب على لون قالب
@@ -1352,15 +1354,22 @@
       if (note) note.remove();
       var h1 = frame.querySelector('h1'), kicker = frame.querySelector('.kicker'),
         author = frame.querySelector('.author'), orns = frame.querySelectorAll('.orn');
-      if (h1) frame.insertBefore(h1, frame.firstChild);
-      /* «العنوان» فوق عنوان الكتاب في الغلاف القديم أيضًا (1.30) */
-      if (h1 && !frame.querySelector('.cover-label')) {
-        var label = document.createElement('div');
+      /* «العنوان» زيتونية فوق عنوان الكتاب مباشرة أعلى الغلاف
+         (1.31): غلاف 1.30 كانت فيه قبل العنوان فيدفعها نقل
+         العنوان لأول الغلاف تحت الزخرفة كما في لقطة Hilal،
+         فالترتيب يُفرض كاملًا: هي أولًا ثم العنوان بعدها */
+      var label = frame.querySelector('.cover-label');
+      if (h1 && !label) {
+        label = document.createElement('div');
         label.className = 'cover-label';
         label.textContent = 'العنوان';
-        label.style.cssText = 'color:#8a6d4a;font-size:1.05rem;margin-bottom:.2rem';
-        frame.insertBefore(label, h1);
       }
+      if (label) {
+        label.style.cssText = 'color:#6b7c2e;font-size:1.05rem;margin-bottom:.2rem';
+        frame.insertBefore(label, frame.firstChild);
+      }
+      if (h1 && label) label.after(h1);
+      else if (h1) frame.insertBefore(h1, frame.firstChild);
       if (kicker && author) frame.insertBefore(kicker, author);
       if (orns.length && h1) h1.after(orns[0]);
     }

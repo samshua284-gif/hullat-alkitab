@@ -1,4 +1,4 @@
-/* اختبار 1.29: غلاف كتاب الكاتب بترتيب Hilal — عنوان الكتاب أولًا،
+/* اختبار 1.29–1.31: غلاف كتاب الكاتب بترتيب Hilal — عنوان الكتاب أولًا،
    ثم «من تأليف الكاتب»، وتحتها اسم الكاتب، وبلا «نسخة منضدة بحلة
    الكتاب» نهائيًا، في القارئ وPDF، والقديم يتصلح عند الفتح والتصدير */
 const fs = require('fs');
@@ -22,6 +22,8 @@ for (const [name, html] of [['القارئ', E.renderBookHTML(book, 'desert')],
     iA = cover.indexOf('هلال الدرعي');
   ok(iL >= 0 && iL < iT && iT < iK && iK < iA,
     name + ': «العنوان» ثم عنوان الكتاب ثم من تأليف الكاتب ثم اسم الكاتب (1.30)');
+  ok(html.includes('.cover .cover-label{color:#6b7c2e'),
+    name + ': «العنوان» باللون الزيتوني (1.31)');
   ok(!cover.includes('منضدة') && !cover.includes('class="note"'),
     name + ': لا «نسخة منضدة بحلة الكتاب» على الغلاف');
   ok((cover.match(/class="orn"/g) || []).length === 2, name + ': الزخارف باقية بينها');
@@ -59,12 +61,38 @@ ok(texts[0] === 'العنوان' && texts[1] === 'قصيده في مهجر' &&
 ok(!fr.textContent.includes('منضدة') && !fr.querySelector('.note'),
   'PDF القديم: «نسخة منضدة» محذوفة عند التصدير');
 
+/* غلاف 1.30 («العنوان» قبل العنوان) وغلاف لقطة Hilal (العنوان
+   ثم زخرفة ثم «العنوان») يتصلحان عند تصدير PDF: «العنوان»
+   زيتونية فوق عنوان الكتاب مباشرة بلا تكرار (1.31) */
+for (const [nm, coverHtml] of [
+  ['غلاف 1.30', '<div class="cover-label">العنوان</div><h1 class="wtitle">في مهجر</h1>' +
+    '<div class="orn">✦ ❁ ✦</div><div class="kicker">من تأليف الكاتب</div>' +
+    '<div class="author wauthor">هلال الدرعي</div><div class="orn">✦ ❁ ✦</div>'],
+  ['غلاف اللقطة', '<h1 class="wtitle">في مهجر</h1><div class="orn">✦ ❁ ✦</div>' +
+    '<div class="cover-label">العنوان</div><div class="kicker">من تأليف الكاتب</div>' +
+    '<div class="author wauthor">هلال الدرعي</div><div class="orn">✦ ❁ ✦</div>']]) {
+  const h = '<!DOCTYPE html><html lang="ar" dir="rtl"><head><style></style></head><body>' +
+    '<div class="cover"><div class="frame">' + coverHtml + '</div></div>' +
+    '<div class="toc"><ol></ol></div>' +
+    '<section class="writer-chapter"><p>في مهجر</p></section></body></html>';
+  const d = new JSDOM(E.printFitHTML(h), { runScripts: 'dangerously' });
+  const f = d.window.document.querySelector('.cover .frame');
+  const ts = [...f.children].map(el => el.textContent.trim());
+  const lb = f.querySelector('.cover-label');
+  ok(ts[0] === 'العنوان' && ts[1] === 'في مهجر' && ts[3] === 'من تأليف الكاتب' &&
+     ts[4] === 'هلال الدرعي' && f.querySelectorAll('.cover-label').length === 1 &&
+     lb.style.color === 'rgb(107, 124, 46)',
+     nm + ' PDF: «العنوان» زيتونية فوق «في مهجر» بلا تكرار: ' + ts.join(' | '));
+}
+
 /* القارئ يصلح الغلاف القديم عند الفتح (كإصلاح 1.17) */
 const appJs = fs.readFileSync(path.join(__dirname, '../assets/www/js/app.js'), 'utf8');
 ok(appJs.includes("frame.querySelector('.note')") &&
-   appJs.includes('frame.insertBefore(h1, frame.firstChild)') &&
-   appJs.includes('frame.insertBefore(kicker, author)'),
-  'القارئ: الغلاف القديم يتصلح عند الفتح بلا إعادة تنضيد');
+   appJs.includes('frame.insertBefore(label, frame.firstChild)') &&
+   appJs.includes('label.after(h1)') &&
+   appJs.includes('frame.insertBefore(kicker, author)') &&
+   appJs.includes('#bookBody .cover .cover-label{color:#6b7c2e !important}'),
+  'القارئ: «العنوان» زيتونية أول الغلاف والعنوان بعدها عند الفتح (1.31)');
 const writerJs = fs.readFileSync(path.join(__dirname, '../assets/www/js/writer.js'), 'utf8');
 ok(!writerJs.includes("note: 'نُسخة"), 'التنضيد الجديد بلا ملحوظة نسخة منضدة أصلًا');
 
