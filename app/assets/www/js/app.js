@@ -1387,9 +1387,13 @@
   /* opts.fromStart: الفتح فور التنضيد يبدأ من أول الكتاب (الغلاف
      ثم الفهرس ثم الصفحة الأولى) لا من موضع قراءة سابق؛ استئناف
      الموضع يبقى لفتح الكتاب من المكتبة لاحقًا (1.18) */
+  /* وجهة الخروج من القارئ (1.19): كتاب الكاتب المفتوح من التنضيد
+     أو مسوداته يعود لقسم «اكتب كتابك»، وغيره للمكتبة كالمعتاد */
+  var readerReturn = 'home';
   function openBook(id, opts) {
     var meta = allBooks().filter(function (b) { return b.id === id; })[0];
     if (!meta) return;
+    readerReturn = ((opts && opts.fromWriter) || currentView === 'write') ? 'write' : 'home';
     if (meta.kind === 'pdf') { openPdfBook(meta); return; }
     withBookHtml(id, function (html) {
       cur = { id: id, title: meta.title, html: html };
@@ -1448,7 +1452,8 @@
     paged = null;
     $('bookBody').classList.remove('paged');
     $('view-reader').classList.remove('paged');
-    show('home'); renderLibrary($('libSearch').value.trim());
+    show(readerReturn);
+    if (readerReturn === 'home') renderLibrary($('libSearch').value.trim());
   }
   $('rBack').onclick = closeReader;
   window.addEventListener('resize', measureRbar);

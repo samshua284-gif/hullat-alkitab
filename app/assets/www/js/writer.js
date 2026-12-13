@@ -327,7 +327,7 @@
     var id = A.addBookToLibrary(draftToBook(), cur.libraryId);
     cur.libraryId = id; persist();
     A.toast('نُضّد كتابك وأُضيف إلى مكتبتي للمعاينة');
-    A.openBook(id, { fromStart: true }); /* فور التنضيد: من الغلاف بالترتيب */
+    A.openBook(id, { fromStart: true, fromWriter: true }); /* فور التنضيد: من الغلاف، والخروج لقائمة «اكتب كتابك» */
   };
   $('wrPdf').onclick = function () {
     if (!cur) return;
