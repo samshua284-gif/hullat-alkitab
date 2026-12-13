@@ -14,6 +14,10 @@
     <div class="sub">دفء الرمل وحبر القدماء — مكتبتك دون اتصال</div>
   </div>
   <div class="searchbar"><span>🔍</span><input id="libSearch" type="text" placeholder="ابحث في مكتبتي…"></div>
+  <div class="row" style="margin-top:14px">
+    <button class="btn" id="importBookBtn">📥 استيراد كتاب من الهاتف</button>
+  </div>
+  <p class="note" style="text-align:center">PDF أو ملف نصي أو HTML من ملفات هاتفك، يبقى في مكتبتك دون اتصال.</p>
   <div id="continueBox"></div>
   <h2 class="sec"><span class="orn">✦</span> مكتبتي</h2>
   <div class="grid" id="libGrid"></div>
@@ -170,6 +174,22 @@
   </div>
   <div id="pinchBadge"></div>
   <div id="bookBody"></div>
+</section>
+
+<!-- قارئ PDF المستورد -->
+<section id="view-pdf" class="view">
+  <div class="rbar" id="pdfbar">
+    <button id="pdfBack">‹ رجوع</button>
+    <span class="rt" id="pdfTitle"></span>
+    <button id="pdfOcrBtn">تحويله كتابًا منضّدًا</button>
+  </div>
+  <div id="pdfStage"><img id="pdfImg" alt="صفحة الكتاب"></div>
+  <div class="pdfpager">
+    <button class="btn alt small" id="pdfPrev">‹ السابق</button>
+    <span id="pdfCounter"></span>
+    <button class="btn alt small" id="pdfNext">التالي ›</button>
+  </div>
+  <p class="note" style="text-align:center">قرصة بإصبعين لتكبير الصفحة، واسحب لتحريكها وهي مكبّرة.</p>
 </section>
 
 <div class="scrim" id="scrim"></div>

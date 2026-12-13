@@ -2,12 +2,17 @@ package com.hullat.alkitab;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
@@ -39,7 +44,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private TextToSpeech tts;
     private boolean ttsReady = false;
-    private String pendingTextCb, pendingOcrCb, pendingImageCb, ttsCb;
+    private String pendingTextCb, pendingOcrCb, pendingImageCb, pendingBookCb, ttsCb;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle saved) {
@@ -98,6 +103,7 @@ public class MainActivity extends Activity {
             if (pendingTextCb != null) { callback(pendingTextCb, false, "أُلغي الاختيار"); pendingTextCb = null; }
             if (pendingOcrCb != null) { callback(pendingOcrCb, false, "أُلغي الاختيار"); pendingOcrCb = null; }
             if (pendingImageCb != null) { callback(pendingImageCb, false, "أُلغي الاختيار"); pendingImageCb = null; }
+            if (pendingBookCb != null) { callback(pendingBookCb, false, "أُلغي الاختيار"); pendingBookCb = null; }
             return;
         }
         if (req == 41 && pendingTextCb != null) {
@@ -142,6 +148,87 @@ public class MainActivity extends Activity {
             } else if (data.getData() != null) uris.add(data.getData());
             runOcr(uris, cb);
         }
+        if (req == 44 && pendingBookCb != null) {
+            String cb = pendingBookCb; pendingBookCb = null;
+            importBook(data.getData(), cb);
+        }
+    }
+
+    /* ---------- استيراد كتاب من الهاتف (PDF / نصي / HTML) ---------- */
+    private String displayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (i >= 0 && c.getString(i) != null) return c.getString(i);
+            }
+        } catch (Exception ignored) {}
+        String seg = uri.getLastPathSegment();
+        return seg == null ? "كتاب مستورد" : seg;
+    }
+
+    private File booksDir() {
+        File dir = new File(getFilesDir(), "books");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private File pdfFile(String id) {
+        return new File(booksDir(), id.replaceAll("[^A-Za-z0-9_-]", "_") + ".pdf");
+    }
+
+    private void importBook(Uri uri, String cb) {
+        new Thread(() -> {
+            try {
+                String name = displayName(uri);
+                String mime = getContentResolver().getType(uri);
+                String lower = name.toLowerCase(Locale.ROOT);
+                boolean isPdf = "application/pdf".equals(mime) || lower.endsWith(".pdf");
+                boolean isHtml = "text/html".equals(mime) || lower.endsWith(".html") || lower.endsWith(".htm");
+                JSONObject o = new JSONObject();
+                o.put("name", name);
+                if (isPdf) {
+                    String id = "pdf" + Long.toString(System.currentTimeMillis(), 36);
+                    File dest = pdfFile(id);
+                    long size = 0;
+                    try (InputStream in = getContentResolver().openInputStream(uri);
+                         OutputStream out = new FileOutputStream(dest)) {
+                        byte[] buf = new byte[65536]; int n;
+                        while ((n = in.read(buf)) > 0) { out.write(buf, 0, n); size += n; }
+                    }
+                    int pages;
+                    try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(dest, ParcelFileDescriptor.MODE_READ_ONLY);
+                         PdfRenderer renderer = new PdfRenderer(fd)) {
+                        pages = renderer.getPageCount();
+                    } catch (Exception e) {
+                        dest.delete();
+                        callback(cb, false, "تعذّر فتح هذا الـ PDF؛ ربما هو تالف أو محمي بكلمة سر");
+                        return;
+                    }
+                    o.put("kind", "pdf"); o.put("id", id);
+                    o.put("pages", pages); o.put("size", size);
+                } else {
+                    o.put("kind", isHtml ? "html" : "text");
+                    o.put("text", readUriText(uri, 8 * 1024 * 1024));
+                }
+                callback(cb, true, o.toString());
+            } catch (Exception e) {
+                callback(cb, false, "تعذّر استيراد الكتاب: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    private Bitmap renderPdfPage(File file, int page, int width) throws Exception {
+        try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+             PdfRenderer renderer = new PdfRenderer(fd)) {
+            int idx = Math.max(0, Math.min(page, renderer.getPageCount() - 1));
+            try (PdfRenderer.Page p = renderer.openPage(idx)) {
+                int h = Math.max(1, (int) ((long) width * p.getHeight() / Math.max(1, p.getWidth())));
+                Bitmap bmp = Bitmap.createBitmap(width, h, Bitmap.Config.ARGB_8888);
+                bmp.eraseColor(Color.WHITE);
+                p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                return bmp;
+            }
+        }
     }
 
     private String readUriText(Uri uri, int cap) throws Exception {
@@ -156,21 +243,27 @@ public class MainActivity extends Activity {
         }
     }
 
+    private TessBaseAPI initTess() throws Exception {
+        File tessDir = new File(getFilesDir(), "tessdata");
+        if (!tessDir.exists()) tessDir.mkdirs();
+        File dataFile = new File(tessDir, "ara.traineddata");
+        if (!dataFile.exists()) {
+            try (InputStream in = getAssets().open("tessdata/ara.traineddata");
+                 OutputStream out = new FileOutputStream(dataFile)) {
+                byte[] buf = new byte[16384]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            }
+        }
+        TessBaseAPI api = new TessBaseAPI();
+        if (!api.init(getFilesDir().getAbsolutePath(), "ara")) return null;
+        return api;
+    }
+
     private void runOcr(ArrayList<Uri> uris, String cb) {
         new Thread(() -> {
             try {
-                File tessDir = new File(getFilesDir(), "tessdata");
-                if (!tessDir.exists()) tessDir.mkdirs();
-                File dataFile = new File(tessDir, "ara.traineddata");
-                if (!dataFile.exists()) {
-                    try (InputStream in = getAssets().open("tessdata/ara.traineddata");
-                         OutputStream out = new FileOutputStream(dataFile)) {
-                        byte[] buf = new byte[16384]; int n;
-                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                    }
-                }
-                TessBaseAPI api = new TessBaseAPI();
-                if (!api.init(getFilesDir().getAbsolutePath(), "ara")) {
+                TessBaseAPI api = initTess();
+                if (api == null) {
                     callback(cb, false, "تعذّر تشغيل محرك القراءة");
                     return;
                 }
@@ -194,6 +287,43 @@ public class MainActivity extends Activity {
                 else callback(cb, true, all.toString());
             } catch (Exception e) {
                 callback(cb, false, "تعذّرت قراءة الصور: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    /* قراءة صفحات PDF مستورد وتحويلها نصًا للتنضيد (OCR داخل الهاتف) */
+    private void runPdfOcr(String id, String cb) {
+        new Thread(() -> {
+            try {
+                File file = pdfFile(id);
+                if (!file.exists()) { callback(cb, false, "ملف الكتاب غير موجود في التطبيق"); return; }
+                int pages;
+                try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                     PdfRenderer renderer = new PdfRenderer(fd)) {
+                    pages = renderer.getPageCount();
+                }
+                int limit = Math.min(pages, 100);
+                TessBaseAPI api = initTess();
+                if (api == null) { callback(cb, false, "تعذّر تشغيل محرك القراءة"); return; }
+                StringBuilder all = new StringBuilder();
+                for (int i = 0; i < limit; i++) {
+                    final int page = i + 1;
+                    ui.post(() -> Toast.makeText(this,
+                        "جارٍ قراءة الصفحة " + page + " من " + limit, Toast.LENGTH_SHORT).show());
+                    Bitmap bmp = renderPdfPage(file, i, 2000);
+                    api.setImage(bmp);
+                    String text = api.getUTF8Text();
+                    if (text != null && !text.trim().isEmpty()) {
+                        if (all.length() > 0) all.append("\n\n");
+                        all.append(text.trim());
+                    }
+                    bmp.recycle();
+                }
+                api.recycle();
+                if (all.length() == 0) callback(cb, false, "لم يُقرأ نص من صفحات هذا الكتاب");
+                else callback(cb, true, all.toString());
+            } catch (Exception e) {
+                callback(cb, false, "تعذّرت قراءة صفحات الكتاب: " + e.getMessage());
             }
         }).start();
     }
@@ -259,6 +389,50 @@ public class MainActivity extends Activity {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             i.setType("text/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
             ui.post(() -> startActivityForResult(i, 41));
+        }
+
+        /* استيراد كتاب: PDF أو نصي أو HTML بمنتقي ملفات النظام فقط */
+        @JavascriptInterface public void pickBookFile(String cb) {
+            pendingBookCb = cb;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES,
+                new String[]{"application/pdf", "text/plain", "text/html"});
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            ui.post(() -> startActivityForResult(i, 44));
+        }
+
+        /* صورة صفحة من PDF مستورد */
+        @JavascriptInterface public void pdfPage(String id, int page, int width, String cb) {
+            new Thread(() -> {
+                try {
+                    File file = pdfFile(id);
+                    if (!file.exists()) { callback(cb, false, "ملف الكتاب غير موجود في التطبيق"); return; }
+                    int pages;
+                    try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                         PdfRenderer renderer = new PdfRenderer(fd)) {
+                        pages = renderer.getPageCount();
+                    }
+                    int idx = Math.max(0, Math.min(page, pages - 1));
+                    Bitmap bmp = renderPdfPage(file, idx, Math.max(400, Math.min(width, 2200)));
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 82, out);
+                    bmp.recycle();
+                    JSONObject o = new JSONObject();
+                    o.put("page", idx); o.put("pages", pages);
+                    o.put("img", "data:image/jpeg;base64," +
+                        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                    callback(cb, true, o.toString());
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّر عرض الصفحة: " + e.getMessage());
+                }
+            }).start();
+        }
+
+        @JavascriptInterface public void pdfOcr(String id, String cb) { runPdfOcr(id, cb); }
+
+        @JavascriptInterface public void pdfDelete(String id) {
+            new Thread(() -> pdfFile(id).delete()).start();
         }
 
         @JavascriptInterface public void openUrl(String url, String cb) {
