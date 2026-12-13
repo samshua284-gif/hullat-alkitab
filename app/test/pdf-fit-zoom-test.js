@@ -1,6 +1,6 @@
 /* اختبار 1.9: حذف ملء الفراغات الذي كان يخفي أطراف الأسطر — الصفحة
    كاملة العرض بلا إخفاء كتابة، وقرصة تكبير/تصغير وسحب وهي مكبّرة،
-   ونقرة مزدوجة، وتقليب بالتمرير عند الحجم الطبيعي فقط ويلفّ دورة كاملة */
+   ونقرة مزدوجة، وتقليب بالتمرير في كل الأحجام ويلفّ دورة كاملة (1.10) */
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require(process.env.HOME + '/workspace/hullat-alkitab-app/deps/node_modules/jsdom');
@@ -101,22 +101,22 @@ const pinch = (w, stage, from, to) => {
   drag(w, stage, -120, -60);
   ok(cur().tx === -120 && cur().ty === -60 && badge().includes('١'),
      'سحب وهي مكبّرة حرّك الصفحة في الاتجاهين دون تقليب');
-  drag(w, stage, 400, 0);
+  drag(w, stage, 300, 0);
   ok(cur().tx <= (390 * 2 - 390) / 2 && badge().includes('١'),
-     'سحب زائد وهي مكبّرة توقف عند حدّ الصفحة ولم يقلّب: tx=' + cur().tx);
+     'سحب وهي مكبّرة داخل الحدود توقف عند حدّ الصفحة ولم يقلّب: tx=' + cur().tx);
 
   // قرصة تصغير دون الطبيعي قليلًا، وحدّها الأدنى 0.7
   pinch(w, stage, 200, 60);
   ok(cur().scale >= 0.7 && cur().scale < 1, 'قرصة صغّرت دون الطبيعي بحدّ 0.7: ' + cur().scale);
-  drag(w, stage, 150, 0); await sleep(30);
-  ok(badge().includes('١'), 'تمرير وهي مصغّرة لم يقلّب');
+  drag(w, stage, 150, 0); await sleep(60);
+  ok(badge().includes('٢'), 'تمرير وهي مصغّرة قلّب للتالية (1.10)');
 
   // زر الحجم الطبيعي يعيدها، والتقليب يعود
   d.getElementById('pdfZoomReset').click();
   ok(cur().scale === 1 && cur().tx === 0 && cur().ty === 0,
      'زر الحجم الطبيعي أعاد الصفحة كما كانت');
   drag(w, stage, 120, 0); await sleep(60);
-  ok(badge().includes('٢'), 'تقليب يمينًا عاد عند الحجم الطبيعي');
+  ok(badge().includes('٣'), 'تقليب يمينًا عند الحجم الطبيعي');
 
   // نقرة مزدوجة تكبّر ×2، ومزدوجة أخرى تعيد الطبيعي، بلا إخفاء أشرطة
   tap(w, stage, 300, 300); tap(w, stage, 300, 300);
@@ -133,6 +133,7 @@ const pinch = (w, stage, from, to) => {
   d.getElementById('pdfZoomReset').click();
 
   // اللفّ دورة كاملة: من الأولى يسارًا للأخيرة، ويمينًا تعود للأولى
+  drag(w, stage, -120, 0); await sleep(60); // ٣ ← ٢
   drag(w, stage, -120, 0); await sleep(60); // ٢ ← ١
   drag(w, stage, -120, 0); await sleep(60); // ١ ← الأخيرة ٦٣
   ok(badge().includes('٦٣'), 'قبل الأولى تمريرة يسارًا لفت للأخيرة: ' + badge());

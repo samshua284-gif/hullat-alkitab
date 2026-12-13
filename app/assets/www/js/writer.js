@@ -54,12 +54,53 @@
     var p = cur.pages[pageIdx];
     return Object.assign({}, cur.style, p.style || {});
   }
+  /* محرر يعرض الصور في مواضعها: صيغة الحفظ باقية كما هي
+     (نص فيه [[صورة:id]])، والعرض يحوّل العلامة صورةً فعليًا
+     داخل الصفحة، والحفظ يعيدها علامة في النص المحفوظ */
+  var IMG_W = { small: '45%', medium: '70%', full: '100%' };
+  function figureHTML(id) {
+    var img = (cur.images || {})[id] || {};
+    return '<figure class="wr-fig" contenteditable="false" data-img="' + id +
+      '" title="انقر الصورة لتعديل تعليقها وحجمها أو نقلها أو حذفها">' +
+      '<img src="' + (img.data || '') + '" style="width:' + (IMG_W[img.size] || '100%') + '" alt=""/>' +
+      (img.caption ? '<figcaption>' + E.esc(img.caption) + '</figcaption>' : '') + '</figure>';
+  }
+  function textToEditorHTML(text) {
+    return String(text || '').split(/(\[\[صورة:[A-Za-z0-9_-]+\]\])/g).map(function (part) {
+      var m = part.match(/^\[\[صورة:([A-Za-z0-9_-]+)\]\]$/);
+      if (m) return figureHTML(m[1]);
+      return E.esc(part).replace(/\n/g, '<br>');
+    }).join('');
+  }
+  function serializeEditor() {
+    var out = [];
+    (function walk(node) {
+      node.childNodes.forEach(function (n) {
+        if (n.nodeType === 3) { out.push(n.data); return; }
+        if (n.nodeType !== 1) return;
+        var tag = n.tagName;
+        if (tag === 'BR') { out.push('\n'); return; }
+        if (tag === 'FIGURE' && n.dataset.img) {
+          out.push('\n[[صورة:' + n.dataset.img + ']]\n'); return;
+        }
+        if (tag === 'DIV' || tag === 'P') {
+          var cur2 = out.join('');
+          if (cur2 && !/\n$/.test(cur2)) out.push('\n');
+          walk(n);
+          out.push('\n');
+          return;
+        }
+        walk(n);
+      });
+    })($('wrPage'));
+    return out.join('').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\n+$/, '');
+  }
   function renderPage() {
     var p = cur.pages[pageIdx], st = pageStyle();
     $('wrCounter').textContent = 'الصفحة ' + E.toArabicDigits(pageIdx + 1) + ' من ' + E.toArabicDigits(cur.pages.length);
     $('wrPageTitle').value = p.title || '';
     var ta = $('wrPage');
-    ta.value = p.text || '';
+    ta.innerHTML = textToEditorHTML(p.text || '');
     ta.style.fontFamily = st.font;
     ta.style.fontSize = st.size + 'px';
     ta.style.color = st.color;
@@ -68,7 +109,7 @@
     $('wrSize').value = st.size;
     $('wrColor').value = st.color;
     $('wrBg').value = st.bg;
-    renderImages();
+    renderImages(null);
     $('wrPrev').disabled = pageIdx === 0;
     $('wrNext').disabled = pageIdx === cur.pages.length - 1;
   }
@@ -77,7 +118,7 @@
     cur.title = $('wrTitle').value.trim();
     cur.author = $('wrAuthor').value.trim();
     cur.pages[pageIdx].title = $('wrPageTitle').value.trim();
-    cur.pages[pageIdx].text = $('wrPage').value;
+    cur.pages[pageIdx].text = serializeEditor();
   }
   function gotoPage(i) {
     syncFromForm(); autosave();
@@ -186,15 +227,34 @@
     while ((m = re.exec(text))) ids.push(m[1]);
     return ids;
   }
-  function renderImages() {
+  /* أزرار الصورة تظهر عند نقرها داخل الصفحة: تعليق وحجم ونقل وحذف */
+  function selectFigure(id) {
+    $('wrPage').querySelectorAll('figure.wr-fig').forEach(function (f) {
+      f.classList.toggle('selected', f.dataset.img === id);
+    });
+    renderImages(id);
+  }
+  $('wrPage').addEventListener('click', function (ev) {
+    var fig = ev.target.closest ? ev.target.closest('figure.wr-fig') : null;
+    if (fig) selectFigure(fig.dataset.img);
+  });
+  $('wrPage').addEventListener('paste', function (ev) {
+    /* لصق نص صافٍ بلا تنسيق غريب يدخل الصفحة */
+    var cd = ev.clipboardData || window.clipboardData;
+    if (!cd) return;
+    ev.preventDefault();
+    var text = cd.getData('text/plain') || '';
+    if (document.execCommand) document.execCommand('insertText', false, text);
+  });
+  function renderImages(selectedId) {
     var box = $('wrImages');
     if (!cur) { box.innerHTML = ''; return; }
     cur.images = cur.images || {};
-    var ids = pageImageIds();
+    var ids = selectedId ? [selectedId] : [];
     if (!ids.length) { box.innerHTML = ''; return; }
-    box.innerHTML = '<h2 class="sec"><span class="orn">✦</span> صور هذه الصفحة</h2>' + ids.map(function (id, i) {
+    box.innerHTML = '<h2 class="sec"><span class="orn">✦</span> الصورة المختارة</h2>' + ids.map(function (id, i) {
       var img = cur.images[id] || {};
-      return '<div class="card"><img src="' + (img.data || '') + '" style="width:100%;border-radius:10px;border:1px solid var(--gold)"/>' +
+      return '<div class="card">' +
         '<label class="f" style="margin-right:0">تعليق تحت الصورة (اختياري)</label>' +
         '<input type="text" data-cap="' + id + '" value="' + E.esc(img.caption || '') + '" style="width:100%;margin:0" placeholder="تعليق الصورة">' +
         '<label class="f" style="margin-right:0">الحجم</label>' +
@@ -209,22 +269,31 @@
     }).join('');
     box.querySelectorAll('[data-cap]').forEach(function (inp) {
       inp.addEventListener('input', function () {
-        cur.images[inp.dataset.cap].caption = inp.value; queueSave();
+        cur.images[inp.dataset.cap].caption = inp.value;
+        var fig = $('wrPage').querySelector('figure[data-img="' + inp.dataset.cap + '"]');
+        if (fig) {
+          var cap = fig.querySelector('figcaption');
+          if (inp.value && !cap) { cap = document.createElement('figcaption'); fig.appendChild(cap); }
+          if (cap) { cap.textContent = inp.value; cap.style.display = inp.value ? '' : 'none'; }
+        }
+        queueSave();
       });
     });
     box.querySelectorAll('[data-size]').forEach(function (sel) {
       sel.addEventListener('change', function () {
-        cur.images[sel.dataset.size].size = sel.value; autosave();
+        cur.images[sel.dataset.size].size = sel.value;
+        var fig = $('wrPage').querySelector('figure[data-img="' + sel.dataset.size + '"]');
+        if (fig) fig.querySelector('img').style.width = IMG_W[sel.value] || '100%';
+        autosave();
       });
     });
     box.querySelectorAll('[data-del]').forEach(function (btn) {
       btn.onclick = function () {
         var id = btn.dataset.del;
-        syncFromForm();
-        cur.pages[pageIdx].text = cur.pages[pageIdx].text
-          .replace(new RegExp('\\n?\\[\\[صورة:' + id + '\\]\\]\\n?'), '\n');
+        var fig = $('wrPage').querySelector('figure[data-img="' + id + '"]');
+        if (fig) fig.remove(); /* من الصفحة أولًا حتى لا تعيدها المزامنة */
         delete cur.images[id];
-        autosave(); renderPage();
+        syncFromForm(); autosave(); renderPage();
         A.toast('حُذفت الصورة');
       };
     });
@@ -238,25 +307,49 @@
       var target = dir < 0 ? Math.max(0, idx - 2) : Math.min(lines.length, idx + 2);
       lines.splice(target, 0, marker);
       cur.pages[pageIdx].text = lines.join('\n');
-      autosave(); renderPage();
+      /* بلا autosave: مزامنته من المحرر تلغي النقل قبل عرضه */
+      cur.updated = Date.now(); persist();
+      $('wrSaved').textContent = 'حُفظت المسودة تلقائيًا في هاتفك';
+      renderPage(); selectFigure(id);
     }
     box.querySelectorAll('[data-up]').forEach(function (b) { b.onclick = function () { move(b.dataset.up, -1); }; });
     box.querySelectorAll('[data-down]').forEach(function (b) { b.onclick = function () { move(b.dataset.down, 1); }; });
   }
+  /* موضع المؤشر داخل المحرر يُحفظ قبل فتح الاستوديو أو صندوق الرابط */
+  var savedRange = null;
+  document.addEventListener('selectionchange', function () {
+    var sel = window.getSelection && window.getSelection();
+    if (sel && sel.rangeCount && $('wrPage').contains(sel.anchorNode))
+      savedRange = sel.getRangeAt(0).cloneRange();
+  });
+  function editorRange() {
+    var sel = window.getSelection && window.getSelection();
+    if (sel && sel.rangeCount && $('wrPage').contains(sel.anchorNode))
+      return sel.getRangeAt(0);
+    return savedRange && $('wrPage').contains(savedRange.startContainer) ? savedRange : null;
+  }
+  function insertAtCaret(node) {
+    var ta = $('wrPage'), range = editorRange();
+    if (range) {
+      range.deleteContents();
+      range.insertNode(node);
+      range.setStartAfter(node); range.collapse(true);
+      var sel = window.getSelection();
+      if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+      savedRange = range.cloneRange();
+    } else ta.appendChild(node);
+  }
   $('wrAddImage').onclick = function () {
     if (!cur) return;
     var done = function (dataUrl) {
-      syncFromForm();
       cur.images = cur.images || {};
       var id = 'img' + Date.now().toString(36);
       cur.images[id] = { data: dataUrl, caption: '', size: 'full' };
-      var ta = $('wrPage'), pos = ta.selectionStart || ta.value.length;
-      var before = ta.value.slice(0, pos), after = ta.value.slice(pos);
-      var marker = '\n[[صورة:' + id + ']]\n';
-      ta.value = before + marker + after;
-      cur.pages[pageIdx].text = ta.value;
-      autosave(); renderPage();
-      A.toast('أُضيفت الصورة في موضع المؤشر؛ اكتب تعليقها أسفل');
+      var holder = document.createElement('div');
+      holder.innerHTML = figureHTML(id);
+      insertAtCaret(holder.firstChild);
+      syncFromForm(); autosave(); selectFigure(id);
+      A.toast('أُضيفت الصورة في موضع المؤشر؛ انقرها لتعليقها وحجمها');
     };
     if (A.bridgeCall('pickImage', [], function (ok, payload) {
       if (!ok) { A.toast(payload); return; }
@@ -275,8 +368,8 @@
   /* ---------- روابط داخل النص ---------- */
   $('wrAddLink').onclick = function () {
     if (!cur) return;
-    var ta = $('wrPage');
-    var sel = ta.value.slice(ta.selectionStart || 0, ta.selectionEnd || 0).trim();
+    var range = editorRange();
+    var sel = range ? range.toString().trim() : '';
     if (sel) $('wrLinkText').value = sel;
     var box = $('wrLinkBox');
     box.style.display = box.style.display === 'none' ? 'block' : 'none';
@@ -287,19 +380,15 @@
     var text = $('wrLinkText').value.trim();
     var url = $('wrLinkUrl').value.trim();
     if (!E.isValidUrl(url)) { A.toast('صيغة الرابط غير صحيحة؛ يجب أن يبدأ بـ https:// أو http://'); return; }
-    syncFromForm();
-    var ta = $('wrPage');
-    var start = ta.selectionStart || ta.value.length;
-    var end = ta.selectionEnd || start;
     var markup = '[' + (text || url) + '](' + url + ')';
-    ta.value = ta.value.slice(0, start) + markup + ta.value.slice(end);
-    cur.pages[pageIdx].text = ta.value;
+    insertAtCaret(document.createTextNode(markup));
     $('wrLinkBox').style.display = 'none';
     $('wrLinkText').value = ''; $('wrLinkUrl').value = '';
-    autosave(); renderPage();
+    syncFromForm(); autosave();
     A.toast('أُدرج الرابط؛ سيظهر ملوّنًا وقابلًا للنقر في القراءة');
   };
 
   renderDrafts();
-  window.HullatWriter = { drafts: function () { return drafts; }, draftToBook: draftToBook };
+  window.HullatWriter = { drafts: function () { return drafts; }, draftToBook: draftToBook,
+    pageText: serializeEditor };
 })();

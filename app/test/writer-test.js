@@ -34,11 +34,11 @@ function boot() {
   d.getElementById('wrTitle').value = 'ديوان الرمل';
   d.getElementById('wrAuthor').value = 'هلال';
   d.getElementById('wrPageTitle').value = 'المقدمة';
-  d.getElementById('wrPage').value = 'هذه صفحتي الأولى أكتبها بنفسي.';
+  d.getElementById('wrPage').innerHTML = 'هذه صفحتي الأولى أكتبها بنفسي.';
   d.getElementById('wrPage').dispatchEvent(new w.Event('input'));
   d.getElementById('wrAddPage').click();
   d.getElementById('wrPageTitle').value = 'قصيدة الليل';
-  d.getElementById('wrPage').value = 'في سرمد الليل تنهشني الذياب ❁ ولا حل صبحي كنها شمسي تغيب';
+  d.getElementById('wrPage').innerHTML = 'في سرمد الليل تنهشني الذياب ❁ ولا حل صبحي كنها شمسي تغيب';
   // خط ولون مختلفان لهذه الصفحة فقط
   d.getElementById('wrScope').value = 'page';
   d.getElementById('wrFont').value = "'Traditional Arabic',serif";
@@ -46,7 +46,7 @@ function boot() {
   d.getElementById('wrBg').value = '#fdf8ec';
   d.getElementById('wrColor').dispatchEvent(new w.Event('input'));
   d.getElementById('wrAddPage').click();
-  d.getElementById('wrPage').value = 'صفحة ثالثة أخيرة.';
+  d.getElementById('wrPage').innerHTML = 'صفحة ثالثة أخيرة.';
   d.getElementById('wrPage').dispatchEvent(new w.Event('input'));
   await sleep(700); // الحفظ التلقائي
   ok(d.getElementById('wrCounter').textContent.includes('٣'), 'عدّاد الصفحات عند الثالثة: ' + d.getElementById('wrCounter').textContent);
@@ -65,7 +65,7 @@ function boot() {
   ok(!!card && card.textContent.includes('ديوان الرمل'), 'المسودة تظهر بعد إعادة الفتح');
   card.click();
   ok(d.getElementById('wrTitle').value === 'ديوان الرمل', 'العنوان مستعاد');
-  ok(d.getElementById('wrPage').value.includes('صفحتي الأولى'), 'نص الصفحة الأولى مستعاد');
+  ok(d.getElementById('wrPage').textContent.includes('صفحتي الأولى'), 'نص الصفحة الأولى مستعاد');
 
   // تنضيد وتصدير PDF وإضافة للمكتبة
   const book = w.HullatWriter.draftToBook();

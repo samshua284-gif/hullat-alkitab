@@ -469,10 +469,12 @@
         });
     })) toast('نسخ نص الصفحة متاح في تطبيق الهاتف');
   };
-  /* تقليب صفحات PDF بالتمرير وهي بحجمها الطبيعي: يمينًا التالية ويسارًا
-     السابقة ويلفّ بعد الأخيرة للأولى. وهي مكبّرة أو مصغّرة السحب
-     لتحريك الصفحة لا للتقليب. نقرة تخفي الأشرطة، ونقرة مزدوجة تبدّل
-     بين الحجم الطبيعي وتكبير معتدل عند موضع النقر. */
+  /* تقليب صفحات PDF بالتمرير في كل الأحجام (شكوى Hilal في 1.10:
+     «عند التكبير او التصغير يتوقف تمرير الصفحه»): مصغّرة أو طبيعية
+     تمريرة يمينًا التالية ويسارًا السابقة ويلفّ بعد الأخيرة للأولى؛
+     ومكبّرة السحب يحرّك الصفحة داخل حدودها، فإذا بلغت طرفها ومرّر
+     أبعد في الاتجاه نفسه قلّبت (في معالج السحب أدناه). نقرة تخفي
+     الأشرطة، ونقرة مزدوجة تبدّل بين الحجم الطبيعي وتكبير معتدل. */
   var pdfSwipe = null, pdfLastTap = null, pdfTapTimer = null;
   $('pdfStage').addEventListener('touchstart', function (ev) {
     pdfSwipe = (ev.touches.length === 1 && pdfCur)
@@ -481,7 +483,7 @@
       : null;
   }, { passive: true });
   $('pdfStage').addEventListener('touchmove', function (ev) {
-    if (!pdfSwipe || !pdfCur || pdfSwipe.scale !== 1 || ev.touches.length !== 1) return;
+    if (!pdfSwipe || !pdfCur || pdfSwipe.scale > 1 || ev.touches.length !== 1) return;
     var dx = ev.touches[0].clientX - pdfSwipe.x;
     var dy = ev.touches[0].clientY - pdfSwipe.y;
     if (Math.abs(dx) > Math.abs(dy)) {
@@ -497,10 +499,10 @@
     var dt = now - pdfSwipe.t;
     var dx = t ? t.clientX - pdfSwipe.x : 0;
     var dy = t ? t.clientY - pdfSwipe.y : 0;
-    var wasNatural = pdfSwipe.scale === 1;
+    var canSwipe = pdfSwipe.scale <= 1; /* مصغّرة أو طبيعية: تقليب مباشر */
     pdfSwipe = null;
     layoutPdfImg(false); /* ارتداد إزاحة التقليب وتثبيت الموضع */
-    if (wasNatural && Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+    if (canSwipe && Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       turnPdfPage(dx > 0 ? 1 : -1); /* يمينًا: التالية، يسارًا: السابقة */
     } else if (dt < 350 && Math.max(Math.abs(dx), Math.abs(dy)) < 12 && t) {
       /* نقرة: إن تلتها نقرة قريبة فهي مزدوجة للتكبير/التصغير، وإلا
@@ -755,8 +757,9 @@
     if (ev.touches.length === 2) {
       pdfTouch = { mode: 'pinch', dist: touchDist(ev.touches), scale: pdfCur.scale };
       if (ev.cancelable) ev.preventDefault();
-    } else if (ev.touches.length === 1 && pdfCur.scale !== 1) {
-      pdfTouch = { mode: 'pan', x: ev.touches[0].clientX, y: ev.touches[0].clientY, tx: pdfCur.tx, ty: pdfCur.ty };
+    } else if (ev.touches.length === 1 && pdfCur.scale > 1) {
+      pdfTouch = { mode: 'pan', x: ev.touches[0].clientX, y: ev.touches[0].clientY,
+        tx: pdfCur.tx, ty: pdfCur.ty, dx: 0, dy: 0, overX: 0 };
     }
   }, { passive: false });
   $('pdfStage').addEventListener('touchmove', function (ev) {
@@ -770,9 +773,15 @@
       applyPdfTransform();
     } else if (pdfTouch.mode === 'pan' && ev.touches.length === 1) {
       if (ev.cancelable) ev.preventDefault();
-      pdfCur.tx = pdfTouch.tx + (ev.touches[0].clientX - pdfTouch.x);
-      pdfCur.ty = pdfTouch.ty + (ev.touches[0].clientY - pdfTouch.y);
+      pdfTouch.dx = ev.touches[0].clientX - pdfTouch.x;
+      pdfTouch.dy = ev.touches[0].clientY - pdfTouch.y;
+      var rawTx = pdfTouch.tx + pdfTouch.dx;
+      pdfCur.tx = rawTx;
+      pdfCur.ty = pdfTouch.ty + pdfTouch.dy;
       clampPdfPan();
+      /* ما تجاوز طرف الصفحة: إن كبر عند رفع الإصبع قلّب الصفحة،
+         فالسحب داخل الحدود يحرّك فقط ولا يضيع موضع القراءة */
+      pdfTouch.overX = rawTx - pdfCur.tx;
       applyPdfTransform();
     }
   }, { passive: false });
@@ -780,7 +789,14 @@
     if (pdfTouch && pdfTouch.mode === 'pinch' && (!ev.touches || ev.touches.length < 2)) {
       if (pdfCur && pdfCur.scale > 0.95 && pdfCur.scale < 1.05) resetPdfZoom();
       pdfTouch = null;
-    } else if (!ev.touches || ev.touches.length === 0) pdfTouch = null;
+    } else if (!ev.touches || ev.touches.length === 0) {
+      /* مكبّرة وبلغت طرفها ومرّر أبعد أفقيًا: يمينًا التالية ويسارًا السابقة */
+      var pan = pdfTouch && pdfTouch.mode === 'pan' ? pdfTouch : null;
+      pdfTouch = null;
+      if (pan && pdfCur && Math.abs(pan.overX) >= 70 &&
+          Math.abs(pan.dx) > Math.abs(pan.dy) * 1.5)
+        turnPdfPage(pan.overX > 0 ? 1 : -1);
+    }
   }
   $('pdfStage').addEventListener('touchend', endPdfTouch);
   $('pdfStage').addEventListener('touchcancel', endPdfTouch);

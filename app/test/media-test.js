@@ -32,12 +32,20 @@ const d = w.document;
   d.getElementById('wrNew').click();
   d.getElementById('wrTitle').value = 'كتاب الصور والروابط';
   const ta = d.getElementById('wrPage');
-  ta.value = 'فقرة قبل الصورة.\n\nفقرة بعد الصورة.';
-  ta.selectionStart = ta.selectionEnd = 'فقرة قبل الصورة.'.length;
+  ta.innerHTML = 'فقرة قبل الصورة.<br><br>فقرة بعد الصورة.';
+  const r0 = d.createRange();
+  r0.setStart(ta.firstChild, 'فقرة قبل الصورة.'.length); r0.collapse(true);
+  const sel0 = w.getSelection(); sel0.removeAllRanges(); sel0.addRange(r0);
+  d.dispatchEvent(new w.Event('selectionchange'));
   d.getElementById('wrAddImage').click();
   await sleep(60);
-  ok(ta.value.includes('[[صورة:'), 'علامة الصورة أُدرجت في موضع المؤشر');
-  ok(ta.value.indexOf('[[صورة:') < ta.value.indexOf('فقرة بعد'), 'الصورة في وسط الصفحة بين الفقرتين');
+  const fig = ta.querySelector('figure.wr-fig img');
+  ok(!!fig && fig.src.startsWith('data:image/png'), 'الصورة ظاهرة فعليًا داخل صفحة الكتابة');
+  ok(!ta.textContent.includes('[[صورة:'), 'لا كتابة غريبة [[صورة:..]] في مربع النص');
+  const savedText = w.HullatWriter.pageText();
+  ok(savedText.indexOf('[[صورة:') > savedText.indexOf('فقرة قبل') &&
+     savedText.indexOf('[[صورة:') < savedText.indexOf('فقرة بعد'),
+     'الصورة محفوظة في وسط الصفحة بين الفقرتين');
   const cap = d.querySelector('[data-cap]');
   ok(!!cap, 'حقل تعليق الصورة ظهر');
   cap.value = 'كثبان أدم وقت الغروب';
@@ -52,17 +60,21 @@ const d = w.document;
     'التعليق والحجم حُفظا مع المسودة');
 
   // رابط: تحديد كلمة وربطها + رفض صيغة خاطئة
-  ta.value = ta.value + '\nزر مكتبة التراث لمزيد من الكتب.';
-  const start = ta.value.indexOf('مكتبة التراث');
-  ta.selectionStart = start; ta.selectionEnd = start + 'مكتبة التراث'.length;
+  const linkLine = d.createTextNode('زر مكتبة التراث لمزيد من الكتب.');
+  ta.appendChild(d.createElement('br')); ta.appendChild(linkLine);
+  const start = linkLine.data.indexOf('مكتبة التراث');
+  const r1 = d.createRange();
+  r1.setStart(linkLine, start); r1.setEnd(linkLine, start + 'مكتبة التراث'.length);
+  const sel1 = w.getSelection(); sel1.removeAllRanges(); sel1.addRange(r1);
+  d.dispatchEvent(new w.Event('selectionchange'));
   d.getElementById('wrAddLink').click();
   ok(d.getElementById('wrLinkText').value === 'مكتبة التراث', 'نص الرابط من التحديد');
   d.getElementById('wrLinkUrl').value = 'ليس رابطًا';
   d.getElementById('wrLinkInsert').click();
-  ok(!ta.value.includes(']('), 'الرابط الخاطئ رُفض');
+  ok(!ta.textContent.includes(']('), 'الرابط الخاطئ رُفض');
   d.getElementById('wrLinkUrl').value = 'https://ar.wikisource.org';
   d.getElementById('wrLinkInsert').click();
-  ok(ta.value.includes('[مكتبة التراث](https://ar.wikisource.org)'), 'الرابط أُدرج بترميزه');
+  ok(w.HullatWriter.pageText().includes('[مكتبة التراث](https://ar.wikisource.org)'), 'الرابط أُدرج بترميزه');
 
   // تنضيد: صورة بتعليقها ورابط ملوّن في مواضعهما
   const book = w.HullatWriter.draftToBook();

@@ -102,7 +102,12 @@ input[type=range]{width:calc(100% - 32px);margin:6px 16px;accent-color:var(--acc
 .pager{display:flex;align-items:center;gap:10px;padding:14px 16px 0}
 .pager span{flex:1;text-align:center;font-size:16px;color:var(--accent);font-weight:bold}
 #wrPageWrap{margin:10px 16px;border:1.5px solid var(--gold);border-radius:14px;overflow:hidden}
-#wrPage{width:100%;margin:0;border:none;border-radius:0;min-height:300px;line-height:2.0;resize:vertical}
+#wrPage{width:100%;margin:0;border:none;border-radius:0;min-height:300px;line-height:2.0;padding:10px 12px;box-sizing:border-box;outline:none;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;word-wrap:break-word}
+#wrPage:empty:before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
+#wrPage figure.wr-fig{margin:12px 0;text-align:center;cursor:pointer}
+#wrPage figure.wr-fig img{max-width:100%;border-radius:10px;border:1px solid var(--gold)}
+#wrPage figure.wr-fig figcaption{font-size:.82em;opacity:.8;line-height:1.6}
+#wrPage figure.wr-fig.selected{outline:2px solid var(--gold);outline-offset:4px;border-radius:12px}
 .colorpick{width:100%;height:46px;border:1.5px solid var(--gold);border-radius:12px;background:var(--card);padding:4px}
 
 /* استيراد الكتب وقارئ PDF */
