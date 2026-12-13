@@ -120,6 +120,8 @@
       b.classList.toggle('on', b.dataset.view === view);
     });
     window.scrollTo(0, 0);
+    if (view === 'settings' && typeof refreshSaveFolder === 'function')
+      refreshSaveFolder();
     syncSystemBars();
   }
   document.querySelectorAll('#mainNav button').forEach(function (b) {
@@ -2307,6 +2309,23 @@
   $('fontRange').addEventListener('input', function () {
     applyFontSize(+this.value, true);
   });
+  /* مجلد حفظ الكتب PDF (1.27): يُعرض الحالي في الإعدادات ويُغيَّر
+     باختيار واحد يُحفظ بإذنه الدائم، فتُحفظ الكتب بعده تلقائيًا
+     في المجلد نفسه دون منتقي في كل حفظ */
+  function refreshSaveFolder() {
+    var el = $('saveFolderName'); if (!el) return;
+    var name = (window.Android && Android.getSaveFolderName) ?
+      Android.getSaveFolderName() : '';
+    el.textContent = name ?
+      'تُحفظ الكتب بصيغة PDF تلقائيًا في مجلد: ' + name :
+      'لم يُختَر مجلد بعد؛ أول حفظ كتاب بصيغة PDF يطلب اختياره، ثم تُحفظ الكتب كلها فيه تلقائيًا.';
+  }
+  $('changeSaveFolder').onclick = function () {
+    if (!bridgeCall('changeSaveFolder', [], function (ok, msg) {
+      if (ok) { refreshSaveFolder(); toast('مجلد الحفظ الآن: ' + msg); }
+      else toast(msg);
+    })) toast('تغيير مجلد الحفظ يعمل داخل التطبيق على الهاتف');
+  };
 
   applySettings();
   renderLibrary();

@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.UriPermission;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -65,6 +66,7 @@ public class MainActivity extends Activity {
     private String pendingTextCb, pendingOcrCb, pendingImageCb, pendingBookCb, ttsCb;
     private File pendingSaveFile; private String pendingSaveName, pendingSaveCb;
     private boolean pendingSaveDelete; // ملف مولّد مؤقت يُحذف بعد نسخه، لا أصل المستورد
+    private String pendingFolderCb; // تغيير مجلد الحفظ من الإعدادات (1.27)
     private WebView pdfSaveWeb; // يبقى حيًا حتى يكتمل توليد PDF وحفظه (1.26)
     private volatile boolean ocrCancelled = false;
     private boolean immersiveBars = false; // أشرطة النظام مخفية في القراءة الصافية
@@ -169,6 +171,7 @@ public class MainActivity extends Activity {
             if (pendingOcrCb != null) { callback(pendingOcrCb, false, "أُلغي الاختيار"); pendingOcrCb = null; }
             if (pendingImageCb != null) { callback(pendingImageCb, false, "أُلغي الاختيار"); pendingImageCb = null; }
             if (pendingBookCb != null) { callback(pendingBookCb, false, "أُلغي الاختيار"); pendingBookCb = null; }
+            if (pendingFolderCb != null) { callback(pendingFolderCb, false, "أُلغي تغيير المجلد"); pendingFolderCb = null; }
             if (pendingSaveCb != null) { callback(pendingSaveCb, false, "أُلغي الحفظ"); pendingSaveCb = null;
                 if (pendingSaveDelete && pendingSaveFile != null) pendingSaveFile.delete();
                 pendingSaveFile = null; pendingSaveDelete = false; }
@@ -229,21 +232,59 @@ public class MainActivity extends Activity {
             String name = pendingSaveName; pendingSaveName = null;
             boolean deleteAfter = pendingSaveDelete; pendingSaveDelete = false;
             Uri tree = data.getData();
-            try {
-                int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                getContentResolver().takePersistableUriPermission(tree, flags);
-            } catch (Exception ignored) {}
-            getSharedPreferences("hullat", MODE_PRIVATE).edit()
-                .putString("hullat.pdfSaveTree", tree.toString()).apply();
+            rememberSaveFolder(tree, data.getFlags());
             savePdfIntoTree(tree, src, name, cb, deleteAfter, false);
         }
-    }
 
     /* مجلد حفظ PDF المختار أول مرة يُحفظ في التطبيق مع إذنه،
        وكل كتاب بعده يُحفظ تلقائيًا في المجلد نفسه دون سؤال،
        مع إعلان الحفظ. إن تعذّر الوصول للمجلد المحفوظ (حُذف أو
        سُحبت الإذن) يُنسى ويظهر اختيار المجلد من جديد (1.26). */
+        if (req == 46 && pendingFolderCb != null) {
+            String cb = pendingFolderCb; pendingFolderCb = null;
+            String folderName = rememberSaveFolder(data.getData(), data.getFlags());
+            callback(cb, true, folderName);
+        }
+    }
+
+    /* تذكّر مجلد الحفظ (1.27): الإذن الدائم يُؤخذ صراحة قراءةً
+       وكتابةً لا مقنّعًا بأعلام النتيجة وحدها — فبعض منتقيات
+       النظام ترجع أعلامًا ناقصة فيُحفظ إذن قراءة فقط، فينجح أول
+       حفظ بالإذن العابر ثم يفشل كل حفظ بعده ويظهر المنتقي كل
+       مرة كما حدث ميدانيًا في 1.26. يُتحقق من الإذن الدائم
+       المحفوظ فعلًا، ويُحفظ معرّف المجلد واسمه بـcommit فوري
+       يبقى بعد إغلاق التطبيق. */
+    private String rememberSaveFolder(Uri tree, int resultFlags) {
+        int rw = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        try {
+            getContentResolver().takePersistableUriPermission(tree, rw);
+        } catch (Exception e) {
+            try {
+                getContentResolver().takePersistableUriPermission(tree,
+                    resultFlags & rw);
+            } catch (Exception ignored) {}
+        }
+        String name = displayName(DocumentsContract.buildDocumentUriUsingTree(
+            tree, DocumentsContract.getTreeDocumentId(tree)));
+        getSharedPreferences("hullat", MODE_PRIVATE).edit()
+            .putString("hullat.pdfSaveTree", tree.toString())
+            .putString("hullat.pdfSaveFolderName", name).commit();
+        return name;
+    }
+
+    /* هل ما زال إذن الكتابة الدائم على المجلد المحفوظ قائمًا؟ */
+    private boolean hasPersistedWrite(Uri tree) {
+        try {
+            for (UriPermission perm :
+                    getContentResolver().getPersistedUriPermissions()) {
+                if (perm.isWritePermission()
+                        && perm.getUri().equals(tree)) return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
     private void launchSaveFolderPicker(File src, String name, String cb,
                                         boolean deleteAfter) {
         pendingSaveFile = src; pendingSaveName = name;
@@ -256,12 +297,37 @@ public class MainActivity extends Activity {
         ui.post(() -> startActivityForResult(i, 45));
     }
 
+    private void deleteSameNameChild(Uri tree, String name) {
+        try {
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                tree, DocumentsContract.getTreeDocumentId(tree));
+            try (Cursor c = getContentResolver().query(children,
+                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null)) {
+                if (c == null) return;
+                while (c.moveToNext()) {
+                    if (name.equals(c.getString(1))) {
+                        Uri old = DocumentsContract.buildDocumentUriUsingTree(
+                            tree, c.getString(0));
+                        DocumentsContract.deleteDocument(
+                            getContentResolver(), old);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void savePdfIntoTree(Uri tree, File src, String name, String cb,
                                  boolean deleteAfter, boolean fromSaved) {
         new Thread(() -> {
             try {
                 Uri docUri = DocumentsContract.buildDocumentUriUsingTree(tree,
                     DocumentsContract.getTreeDocumentId(tree));
+                /* ملف سابق بنفس الاسم يُستبدل: بعض مزوّدي المستندات
+                   يفشل إنشاء ملف باسم موجود، فيبدو المجلد متعذّرًا
+                   ويظهر المنتقي عند كل حفظ ثانٍ للكتاب نفسه (1.27) */
+                deleteSameNameChild(tree, name);
                 Uri fileUri = DocumentsContract.createDocument(
                     getContentResolver(), docUri, "application/pdf", name);
                 if (fileUri == null)
@@ -277,11 +343,14 @@ public class MainActivity extends Activity {
                     (actual == null || actual.isEmpty() ? name : actual));
                 if (deleteAfter) src.delete();
             } catch (Exception e) {
-                if (fromSaved) {
-                    /* المجلد المحفوظ تعذّر الوصول إليه: يُنسى
-                       ويظهر اختيار المجلد من جديد */
+                if (fromSaved && e instanceof SecurityException) {
+                    /* فقد إذن الوصول فعلًا (حُذف المجلد أو سُحب
+                       الإذن): وحده هذا يُنسى المجلد ويظهر المنتقي.
+                       أي خطأ آخر يُبلَّغ ويبقى المجلد محفوظًا، فلا
+                       يظهر اختيار المجلد في كل حفظ (1.27) */
                     getSharedPreferences("hullat", MODE_PRIVATE).edit()
-                        .remove("hullat.pdfSaveTree").apply();
+                        .remove("hullat.pdfSaveTree")
+                        .remove("hullat.pdfSaveFolderName").commit();
                     launchSaveFolderPicker(src, name, cb, deleteAfter);
                 } else {
                     if (deleteAfter) src.delete();
@@ -1206,11 +1275,14 @@ public class MainActivity extends Activity {
                                         boolean deleteAfter) {
             String saved = getSharedPreferences("hullat", MODE_PRIVATE)
                 .getString("hullat.pdfSaveTree", null);
-            if (saved != null) {
+            if (saved != null && hasPersistedWrite(Uri.parse(saved))) {
+                /* مجلد محفوظ بإذن كتابة دائم: حفظ تلقائي بلا منتقي */
                 savePdfIntoTree(Uri.parse(saved), src, name, cb,
                                 deleteAfter, true);
                 return;
             }
+            /* لا مجلد بعد، أو مجلد من 1.26 بلا إذن كتابة دائم:
+               اختيار واحد الآن يُحفظ بإذنه الصريح فيثبت بعده */
             launchSaveFolderPicker(src, name, cb, deleteAfter);
         }
 
@@ -1224,12 +1296,38 @@ public class MainActivity extends Activity {
             savePdfFileToPhone(src, pdfFileName(title), cb, false);
         }
 
+        /* مجلد حفظ الكتب الحالي في الإعدادات وتغييره (1.27) */
+        @JavascriptInterface public String getSaveFolderName() {
+            String saved = getSharedPreferences("hullat", MODE_PRIVATE)
+                .getString("hullat.pdfSaveTree", null);
+            if (saved == null) return "";
+            String name = getSharedPreferences("hullat", MODE_PRIVATE)
+                .getString("hullat.pdfSaveFolderName", "");
+            return name == null ? "" : name;
+        }
+
+        @JavascriptInterface public void changeSaveFolder(String cb) {
+            pendingFolderCb = cb;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+            ui.post(() -> startActivityForResult(i, 46));
+        }
+
         @JavascriptInterface public void saveHtmlPdf(final String html,
                                                     final String title,
                                                     final String cb) {
             ui.post(() -> {
                 WebView pv = new WebView(MainActivity.this);
                 pdfSaveWeb = pv;
+                /* إرفاق غير مرئي بالنافذة: محرك طباعة WebView قد
+                   لا يردّ على تخطيط صفحة غير مرفقة في بعض الهواتف،
+                   فيسقط الحفظ لقائمة الطباعة التي تسأل المجلد كل
+                   مرة (1.27) */
+                pv.setVisibility(View.INVISIBLE);
+                addContentView(pv, new android.view.ViewGroup.LayoutParams(1, 1));
                 /* سكربت ملاءمة صفحات الكاتب لورقة PDF يعمل قبل الحفظ (1.22) */
                 pv.getSettings().setJavaScriptEnabled(true);
                 pv.setWebViewClient(new WebViewClient() {
@@ -1276,7 +1374,7 @@ public class MainActivity extends Activity {
                 ui.postDelayed(fallback, 90000);
                 PrintDocumentAdapter adapter =
                     view.createPrintDocumentAdapter(title);
-                adapter.onLayout(attrs, null, new CancellationSignal(),
+                adapter.onLayout(attrs, attrs, new CancellationSignal(),
                     new android.print.LayoutCallback() {
                         @Override public void onLayoutFinished(
                                 PrintDocumentInfo info, boolean changed) {
