@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>حُلّة الكتاب</title>
+<link rel="stylesheet" href="css/app.css">
+</head><body class="theme-desert">
+
+<!-- المكتبة -->
+<section id="view-home" class="view on">
+  <div class="hero">
+    <div class="stars">✦ ✧ ✦ ✧ ✦</div>
+    <div class="shield">❁</div>
+    <h1>حُلّة الكتاب</h1>
+    <div class="sub">دفء الرمل وحبر القدماء — مكتبتك دون اتصال</div>
+  </div>
+  <div class="searchbar"><span>🔍</span><input id="libSearch" type="text" placeholder="ابحث في مكتبتي…"></div>
+  <div id="continueBox"></div>
+  <h2 class="sec"><span class="orn">✦</span> مكتبتي</h2>
+  <div class="grid" id="libGrid"></div>
+  <p class="note">كتب التراث بحلّة جميلة وخفيفة، تُقرأ دون اتصال وتُرسل بالواتساب.</p>
+</section>
+
+<!-- البحث عن نص نظيف -->
+<section id="view-search" class="view">
+  <div class="hero"><div class="stars">✦ ✧ ✦</div><div class="shield">❁</div>
+    <h1>نصٌّ نظيف</h1><div class="sub">ابحث في مكتبات التراث المفتوحة، ونزّل مرة واحدة فيبقى في هاتفك</div></div>
+  <label class="f">اسم الكتاب أو المؤلف (ويكي مصدر)</label>
+  <input type="text" id="wsQuery" placeholder="مثال: مقامات بديع الزمان الهمذاني">
+  <div class="row"><button class="btn" id="wsGo">ابحث في ويكي مصدر</button></div>
+  <div id="wsResults"></div>
+  <h2 class="sec"><span class="orn">✦</span> OpenITI</h2>
+  <p class="note">الصق رابط ملف نصي من مستودع OpenITI على GitHub (رابط raw) فيُنزَّل ويُنضَّد ويُضاف إلى مكتبتك.</p>
+  <label class="f">رابط النص</label>
+  <input type="text" id="openitiUrl" placeholder="https://raw.githubusercontent.com/OpenITI/…">
+  <label class="f">عنوان الكتاب</label>
+  <input type="text" id="openitiTitle" placeholder="عنوان الكتاب">
+  <div class="row"><button class="btn alt" id="openitiGo">نزّل ونضّد</button></div>
+  <p class="note">البحث مقتصر على كتب التراث والنصوص المفتوحة؛ كتب الأحياء والحديثة حقوقها محفوظة فلا تُجلب.</p>
+</section>
+
+<!-- صناعة كتاب -->
+<section id="view-make" class="view">
+  <div class="hero"><div class="stars">✦ ✧ ✦</div><div class="shield">❁</div>
+    <h1>صناعة كتاب</h1><div class="sub">من ملف نصي أو صفحات مصوّرة إلى كتاب منضّد</div></div>
+  <label class="f">عنوان الكتاب</label>
+  <input type="text" id="mkTitle" placeholder="عنوان الكتاب">
+  <label class="f">المؤلف</label>
+  <input type="text" id="mkAuthor" placeholder="اسم المؤلف">
+  <label class="f">قالب التنضيد</label>
+  <select id="mkTheme">
+    <option value="desert">الصحراوي</option>
+    <option value="heritage">التراثي</option>
+    <option value="night">الليلي</option>
+    <option value="modern">العصري</option>
+  </select>
+  <label class="f">نص الكتاب</label>
+  <textarea id="mkText" placeholder="الصق النص هنا، أو استورده من ملف، أو اقرأه من صور الصفحات. العناوين بسطر يبدأ بـ ## أو «باب…» أو «المقامة…»، والشعر بفاصل ❁ أو ........ بين الشطرين، والأحاديث مرقّمة «1 - …»."></textarea>
+  <div class="row">
+    <button class="btn alt" id="mkImport">استيراد ملف نصي</button>
+    <button class="btn alt" id="mkOcr">قراءة صور صفحات</button>
+  </div>
+  <div class="row">
+    <button class="btn" id="mkPreview">معاينة التنضيد</button>
+    <button class="btn" id="mkSave">حفظ في مكتبتي</button>
+  </div>
+  <p class="note">قراءة الصور تتم داخل هاتفك دون اتصال. أخطاؤها واردة مع التشكيل والخطوط القديمة، فراجع النص وصحّحه قبل الحفظ.</p>
+  <div id="mkPreviewBox"></div>
+</section>
+
+<!-- اكتب كتابك -->
+<section id="view-write" class="view">
+  <div class="hero"><div class="stars">✦ ✧ ✦</div><div class="shield">❁</div>
+    <h1>اكتب كتابك</h1><div class="sub">ألّف كتابك صفحةً صفحة، ويُحفظ تلقائيًا في هاتفك</div></div>
+  <div id="draftsBox"></div>
+  <div class="row" style="margin-top:14px"><button class="btn" id="wrNew">كتاب جديد</button></div>
+  <div id="wrEditor" style="display:none">
+    <label class="f">عنوان الكتاب</label>
+    <input type="text" id="wrTitle" placeholder="عنوان كتابك">
+    <label class="f">اسم الكاتب</label>
+    <input type="text" id="wrAuthor" placeholder="اسمك">
+    <div class="pager">
+      <button class="btn alt small" id="wrPrev">‹ السابق</button>
+      <span id="wrCounter"></span>
+      <button class="btn alt small" id="wrNext">التالي ›</button>
+    </div>
+    <label class="f">عنوان الصفحة (اختياري)</label>
+    <input type="text" id="wrPageTitle" placeholder="عنوان هذه الصفحة">
+    <div id="wrPageWrap"><textarea id="wrPage" placeholder="اكتب هنا…"></textarea></div>
+    <div class="row">
+      <button class="btn alt small" id="wrAddImage">إضافة صورة هنا</button>
+      <button class="btn alt small" id="wrAddLink">إضافة رابط</button>
+      <button class="btn alt small" id="wrAddPage">إضافة صفحة</button>
+      <button class="btn alt small" id="wrDelPage">حذف الصفحة</button>
+    </div>
+    <h2 class="sec"><span class="orn">✦</span> الخط والألوان</h2>
+    <label class="f">تُطبَّق الخيارات على</label>
+    <select id="wrScope">
+      <option value="book">الكتاب كله</option>
+      <option value="page">هذه الصفحة فقط</option>
+    </select>
+    <label class="f">الخط</label>
+    <select id="wrFont">
+      <option value="'Noto Naskh Arabic',serif">نسخي (المضمّن)</option>
+      <option value="'Traditional Arabic',serif">عربي تقليدي</option>
+      <option value="serif">كلاسيكي</option>
+      <option value="sans-serif">بسيط بلا زوائد</option>
+    </select>
+    <label class="f">حجم الخط</label>
+    <input type="range" id="wrSize" min="15" max="32" step="1">
+    <div class="row">
+      <div style="flex:1"><label class="f" style="margin-right:0">لون النص</label>
+        <input type="color" id="wrColor" value="#3d2a17" class="colorpick"></div>
+      <div style="flex:1"><label class="f" style="margin-right:0">لون خلفية الصفحة</label>
+        <input type="color" id="wrBg" value="#fbf3df" class="colorpick"></div>
+    </div>
+    <div id="wrLinkBox" style="display:none">
+      <label class="f">نص الرابط (الكلمة الملوّنة)</label>
+      <input type="text" id="wrLinkText" placeholder="مثال: موقع المكتبة">
+      <label class="f">الرابط</label>
+      <input type="text" id="wrLinkUrl" placeholder="https://example.com" dir="ltr" style="text-align:left">
+      <div class="row"><button class="btn small" id="wrLinkInsert">إدراج الرابط في موضع المؤشر</button></div>
+    </div>
+    <div id="wrImages"></div>
+    <p class="note" id="wrSaved"></p>
+    <h2 class="sec"><span class="orn">✦</span> عند الانتهاء</h2>
+    <div class="row">
+      <button class="btn" id="wrTypeset">تنضيد ومعاينة</button>
+      <button class="btn" id="wrPdf">تصدير PDF</button>
+    </div>
+    <div class="row">
+      <button class="btn alt" id="wrToLibrary">إضافة إلى مكتبتي</button>
+      <button class="btn alt" id="wrDeleteDraft">حذف المسودة</button>
+    </div>
+  </div>
+</section>
+
+<!-- الإعدادات -->
+<section id="view-settings" class="view">
+  <div class="hero"><div class="stars">✦ ✧ ✦</div><div class="shield">❁</div>
+    <h1>الإعدادات</h1><div class="sub">سمات الواجهة وحجم الخط</div></div>
+  <h2 class="sec"><span class="orn">✦</span> سمة الواجهة والكتب</h2>
+  <div class="themes" id="themePick">
+    <div class="theme th-desert" data-theme="desert">الصحراوي</div>
+    <div class="theme th-heritage" data-theme="heritage">التراثي</div>
+    <div class="theme th-night" data-theme="night">الليلي</div>
+    <div class="theme th-modern" data-theme="modern">العصري</div>
+  </div>
+  <h2 class="sec"><span class="orn">✦</span> حجم خط القراءة</h2>
+  <input type="range" id="fontRange" min="16" max="30" step="1">
+  <p class="note" id="fontSample" style="text-align:justify">حَدَّثَنَا عِيسَى بْنُ هِشَامٍ قَالَ: طَرَحَتْنِي النَّوَى مَطَارِحَهَا حَتَّى إِذَا وَطِئْتُ جُرْجَانَ الْأَقْصَى.</p>
+  <div class="card"><div class="t">عن حُلّة الكتاب</div>
+  <div class="d">تطبيق خفيف دون حساب وبلا خادم: التنضيد والقراءة والمكتبة تعمل دون اتصال، والإنترنت خيار لجلب نص تراثي نظيف فقط. أمانة النص أولًا: لا اختراع ولا حذف صامت.</div></div>
+</section>
+
+<!-- القارئ -->
+<section id="view-reader" class="view">
+  <div class="rbar">
+    <button id="rBack">‹ رجوع</button>
+    <span class="rt" id="rTitle"></span>
+    <button id="rToc">الفهرس</button>
+    <button id="rSearchBtn">بحث</button>
+    <button id="rMark">علامة</button>
+    <button id="rTts">استماع</button>
+    <button id="rEdit">تصحيح</button>
+    <button id="rExport">تصدير</button>
+  </div>
+  <div id="bookBody"></div>
+</section>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<nav class="nav" id="mainNav">
+  <button data-view="home" class="on">المكتبة</button>
+  <button data-view="search">نص نظيف</button>
+  <button data-view="make">صناعة كتاب</button>
+  <button data-view="write">اكتب كتابك</button>
+  <button data-view="settings">الإعدادات</button>
+</nav>
+
+<script src="js/engine.js"></script>
+<script src="js/epub.js"></script>
+<script src="js/app.js"></script>
+<script src="js/writer.js"></script>
+</body></html>

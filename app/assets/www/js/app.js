@@ -1,0 +1,639 @@
+/* حُلّة الكتاب — منطق التطبيق (المكتبة، القارئ، البحث، الصناعة، التصحيح، الصوت، OCR) */
+(function () {
+  'use strict';
+  var E = window.HullatEngine, EP = window.HullatEpub;
+  var $ = function (id) { return document.getElementById(id); };
+  var store = {
+    get: function (k, d) {
+      try {
+        if (window.Android && Android.storeGet) {
+          var v = Android.storeGet('hullat.' + k);
+          return v ? JSON.parse(v) : d;
+        }
+        var v2 = localStorage.getItem('hullat.' + k);
+        return v2 ? JSON.parse(v2) : d;
+      } catch (e) { return d; }
+    },
+    set: function (k, v) {
+      try {
+        var s = JSON.stringify(v);
+        if (window.Android && Android.storeSet) { Android.storeSet('hullat.' + k, s); return; }
+        localStorage.setItem('hullat.' + k, s);
+      } catch (e) { toast('ذاكرة التطبيق ممتلئة؛ احذف كتابًا من مكتبتك'); }
+    }
+  };
+  var settings = store.get('settings', { theme: 'desert', font: 20 });
+  var userBooks = store.get('books', []);       // [{id,title,author,html,book}]
+  var progress = store.get('progress', {});     // id -> {ratio, chapter, ts}
+  var bookmarks = store.get('bookmarks', []);   // [{bookId,chapter,label,ratio}]
+  var overrides = store.get('overrides', {});   // id -> html مصحّح
+
+  var BUNDLED = [
+    { id: 'maqamat', title: 'مقامات بديع الزمان الهمذاني', author: 'أبو الفضل الهمذاني', meta: '51 مقامة · 170 صفحة', asset: 'books/maqamat.html', cls: 'c1', cover: 'مقامات<br>الهمذاني' },
+    { id: 'shamail', title: 'الشمائل المحمدية', author: 'الإمام الترمذي', meta: '57 بابًا · 168 صفحة', asset: 'books/shamail.html', cls: 'c2', cover: 'الشمائل<br>المحمدية' }
+  ];
+
+  /* ---------- جسر أندرويد / بدائل سطح المكتب للاختبار ---------- */
+  var cbSeq = 0, callbacks = {};
+  window.HullatCallback = function (id, ok, payload) {
+    var cb = callbacks[id]; delete callbacks[id];
+    if (cb) cb(ok, payload);
+  };
+  function bridgeCall(method, args, cb) {
+    if (window.Android && Android[method]) {
+      var id = 'cb' + (++cbSeq);
+      if (cb) callbacks[id] = cb;
+      Android[method].apply(Android, args.concat(cb ? [id] : []));
+      return true;
+    }
+    return false;
+  }
+  function fetchText(url, cb) {
+    if (bridgeCall('fetchUrl', [url], cb)) return;
+    fetch(url).then(function (r) { return r.text(); })
+      .then(function (t) { cb(true, t); })
+      .catch(function (e) { cb(false, String(e)); });
+  }
+  function readAsset(path, cb) {
+    if (window.Android && Android.readAsset) { cb(true, Android.readAsset(path)); return; }
+    fetch(path).then(function (r) { return r.text(); })
+      .then(function (t) { cb(true, t); }).catch(function (e) { cb(false, String(e)); });
+  }
+  function toast(msg) {
+    var t = $('toast'); t.textContent = msg; t.style.display = 'block';
+    clearTimeout(t._h); t._h = setTimeout(function () { t.style.display = 'none'; }, 3400);
+  }
+  function saveFile(name, mime, base64, share) {
+    if (bridgeCall(share ? 'shareFile' : 'saveToDownloads', [name, mime, base64], function (ok, msg) { toast(msg); })) return;
+    var bin = atob(base64), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    a.download = name; a.click();
+    toast('حُفظ الملف: ' + name);
+  }
+  function textToBase64(text) { return EP.toBase64(EP.utf8(text)); }
+
+  /* ---------- التنقل ---------- */
+  var currentView = 'home';
+  function show(view) {
+    currentView = view;
+    ['home', 'search', 'make', 'write', 'settings', 'reader'].forEach(function (v) {
+      $('view-' + v).classList.toggle('on', v === view);
+    });
+    $('mainNav').style.display = view === 'reader' ? 'none' : 'flex';
+    document.querySelectorAll('#mainNav button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.view === view);
+    });
+    window.scrollTo(0, 0);
+  }
+  document.querySelectorAll('#mainNav button').forEach(function (b) {
+    b.onclick = function () { show(b.dataset.view); };
+  });
+  window.HullatBack = function () {
+    if ($('sheet').classList.contains('on')) { closeSheet(); return true; }
+    if (currentView === 'reader') { closeReader(); return true; }
+    if (currentView !== 'home') { show('home'); return true; }
+    return false;
+  };
+
+  /* ---------- المكتبة ---------- */
+  function allBooks() {
+    return BUNDLED.concat(userBooks.map(function (b, i) {
+      return { id: b.id, title: b.title, author: b.author || '', meta: 'من مكتبتي', cls: 'c' + (3 + (i % 4)), cover: b.title.split(' ').slice(0, 2).map(E.esc).join('<br>'), user: true };
+    }));
+  }
+  function renderLibrary(filter) {
+    var grid = $('libGrid'); grid.innerHTML = '';
+    allBooks().filter(function (b) {
+      return !filter || (b.title + ' ' + b.author).indexOf(filter) >= 0;
+    }).forEach(function (b) {
+      var d = document.createElement('div'); d.className = 'book';
+      d.innerHTML = '<div class="cover ' + b.cls + '">' + b.cover + '</div>' +
+        '<div class="bt">' + E.esc(b.title) + '</div><div class="ba">' + E.esc(b.author) + '</div>';
+      d.onclick = function () { openBook(b.id); };
+      d.oncontextmenu = function (ev) { ev.preventDefault(); bookMenu(b); return false; };
+      grid.appendChild(d);
+    });
+    if (!grid.children.length) grid.innerHTML = '<p class="note">لا كتاب يطابق البحث.</p>';
+    renderContinue();
+  }
+  function renderContinue() {
+    var box = $('continueBox');
+    var last = null;
+    Object.keys(progress).forEach(function (id) {
+      if (!last || progress[id].ts > progress[last].ts) last = id;
+    });
+    var book = last && allBooks().filter(function (b) { return b.id === last; })[0];
+    if (!book || !progress[last] || progress[last].ratio < 0.01) { box.innerHTML = ''; return; }
+    var pct = Math.round(progress[last].ratio * 100);
+    box.innerHTML = '<h2 class="sec"><span class="orn">✦</span> أكمل قراءتك</h2>' +
+      '<div class="feat"><div class="t">' + E.esc(book.title) + '</div>' +
+      '<div class="a">' + E.esc(book.author) + (book.meta ? ' · ' + E.esc(book.meta) : '') + '</div>' +
+      '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="pl">قرأت ' + E.toArabicDigits(pct) + '٪ من الكتاب</div>' +
+      '<button class="btn" id="continueBtn">أكمل القراءة</button></div>';
+    $('continueBtn').onclick = function () { openBook(book.id); };
+  }
+  $('libSearch').addEventListener('input', function () { renderLibrary(this.value.trim()); });
+
+  function bookMenu(b) {
+    var items = '<h3>' + E.esc(b.title) + '</h3>' +
+      '<div class="item" data-act="open">فتح الكتاب</div>' +
+      '<div class="item" data-act="share">مشاركة نسخة HTML</div>' +
+      (b.user ? '<div class="item" data-act="del">حذف من مكتبتي</div>' : '') +
+      (overrides[b.id] ? '<div class="item" data-act="reset">إلغاء تصحيحاتي واستعادة الأصل</div>' : '');
+    openSheet(items, function (sheet) {
+      sheet.querySelectorAll('.item').forEach(function (it) {
+        it.onclick = function () {
+          closeSheet();
+          if (it.dataset.act === 'open') openBook(b.id);
+          if (it.dataset.act === 'share') withBookHtml(b.id, function (html) {
+            saveFile(b.title + '.html', 'text/html', textToBase64(html), true);
+          });
+          if (it.dataset.act === 'del') {
+            userBooks = userBooks.filter(function (x) { return x.id !== b.id; });
+            store.set('books', userBooks); renderLibrary(); toast('حُذف الكتاب من مكتبتك');
+          }
+          if (it.dataset.act === 'reset') {
+            delete overrides[b.id]; store.set('overrides', overrides); toast('استُعيد النص الأصلي');
+          }
+        };
+      });
+    });
+  }
+
+  /* ---------- القارئ ---------- */
+  var cur = null; // {id,title,html}
+  function withBookHtml(id, cb) {
+    if (overrides[id]) { cb(overrides[id]); return; }
+    var ub = userBooks.filter(function (b) { return b.id === id; })[0];
+    if (ub) { cb(ub.html); return; }
+    var bb = BUNDLED.filter(function (b) { return b.id === id; })[0];
+    if (bb) readAsset(bb.asset, function (ok, html) { cb(ok ? html : '<p>تعذّر فتح الكتاب</p>'); });
+  }
+  function scopeCSS(css) {
+    return css
+      .replace(/@page[^{]*\{[^}]*(\{[^}]*\})?[^}]*\}/g, '')
+      .replace(/(^|})\s*body\s*\{/g, '$1#bookBody{')
+      .replace(/(^|})\s*(h2[^{,]*|p[^{,]*|\.cover|\.frame|\.kicker|\.author|\.orn|\.note|\.verse[^{,]*|\.end|\.toc[^{,]*|\.num|\.isnad|mark)\s*\{/g,
+        function (m, pre, sel) { return pre + '#bookBody ' + sel.trim() + '{'; });
+  }
+  function themeOverride() {
+    var t = E.THEMES[settings.theme] || E.THEMES.desert;
+    return '#bookBody{background:' + t.page + ' !important;color:' + t.ink + ' !important;' +
+      'font-size:' + settings.font + 'px !important;padding:1.2rem 1.1rem 4rem}' +
+      '#bookBody h2{color:' + t.accent + ' !important}' +
+      '#bookBody .verse{color:' + t.verse + ' !important}' +
+      '#bookBody .isnad{color:' + t.muted + ' !important}' +
+      '#bookBody .frame{border-color:' + t.frame + ' !important;outline-color:' + t.gold + ' !important}' +
+      '#bookBody .cover h1{color:' + t.accent + ' !important}' +
+      '#bookBody a{color:' + t.ink + ' !important}';
+  }
+  function openBook(id) {
+    var meta = allBooks().filter(function (b) { return b.id === id; })[0];
+    if (!meta) return;
+    withBookHtml(id, function (html) {
+      cur = { id: id, title: meta.title, html: html };
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      var style = doc.querySelector('style');
+      $('bookBody').innerHTML = '<style>' + scopeCSS(style ? style.textContent : '') + themeOverride() + '</style>' +
+        doc.body.innerHTML;
+      $('bookBody').classList.remove('editing');
+      $('rTitle').textContent = meta.title;
+      show('reader');
+      bindReaderLinks();
+      var p = progress[id];
+      if (p && p.ratio > 0.01) {
+        setTimeout(function () {
+          window.scrollTo(0, p.ratio * (document.body.scrollHeight - innerHeight));
+        }, 60);
+      }
+    });
+  }
+  function bindReaderLinks() {
+    $('bookBody').querySelectorAll('a[href^="http"]').forEach(function (a) {
+      a.onclick = function (ev) {
+        ev.preventDefault();
+        if (!bridgeCall('openUrl', [a.href], function (ok, msg) { if (!ok) toast(msg); }))
+          window.open(a.href, '_blank');
+      };
+    });
+    $('bookBody').querySelectorAll('a[href^="#"]').forEach(function (a) {
+      a.onclick = function (ev) {
+        ev.preventDefault();
+        var target = document.getElementById(a.getAttribute('href').slice(1));
+        if (target) target.scrollIntoView();
+      };
+    });
+  }
+  function closeReader() {
+    saveProgress(); stopTts(); show('home'); renderLibrary($('libSearch').value.trim());
+  }
+  $('rBack').onclick = closeReader;
+  function saveProgress() {
+    if (!cur || currentView !== 'reader') return;
+    var max = document.body.scrollHeight - innerHeight;
+    var ratio = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
+    var chapter = '';
+    $('bookBody').querySelectorAll('h2[id]').forEach(function (h) {
+      if (h.getBoundingClientRect().top < innerHeight * 0.5) chapter = h.id;
+    });
+    progress[cur.id] = { ratio: ratio, chapter: chapter, ts: Date.now() };
+    store.set('progress', progress);
+  }
+  var scrollTick = null;
+  window.addEventListener('scroll', function () {
+    if (currentView !== 'reader') return;
+    clearTimeout(scrollTick); scrollTick = setTimeout(saveProgress, 600);
+  });
+
+  /* فهرس القارئ والعلامات */
+  $('rToc').onclick = function () {
+    var heads = $('bookBody').querySelectorAll('h2[id]');
+    var html = '<h3>فهرس الكتاب</h3>';
+    heads.forEach(function (h) {
+      html += '<div class="item" data-id="' + h.id + '">' + E.esc(h.textContent.replace(/✦/g, '').trim()) + '</div>';
+    });
+    var mine = bookmarks.filter(function (b) { return b.bookId === cur.id; });
+    if (mine.length) {
+      html += '<h3 style="margin-top:16px">علاماتي</h3>';
+      mine.forEach(function (b, i) {
+        html += '<div class="item" data-mark="' + i + '">🔖 ' + E.esc(b.label) + '</div>';
+      });
+    }
+    openSheet(html, function (sheet) {
+      sheet.querySelectorAll('[data-id]').forEach(function (it) {
+        it.onclick = function () { closeSheet(); document.getElementById(it.dataset.id).scrollIntoView(); };
+      });
+      sheet.querySelectorAll('[data-mark]').forEach(function (it) {
+        it.onclick = function () {
+          closeSheet();
+          var b = mine[+it.dataset.mark];
+          window.scrollTo(0, b.ratio * (document.body.scrollHeight - innerHeight));
+        };
+      });
+    });
+  };
+  $('rMark').onclick = function () {
+    var label = cur.title, chapter = '';
+    $('bookBody').querySelectorAll('h2[id]').forEach(function (h) {
+      if (h.getBoundingClientRect().top < innerHeight * 0.5) {
+        chapter = h.id; label = h.textContent.replace(/✦/g, '').trim();
+      }
+    });
+    var max = document.body.scrollHeight - innerHeight;
+    bookmarks.push({ bookId: cur.id, chapter: chapter, label: label, ratio: max > 0 ? scrollY / max : 0 });
+    store.set('bookmarks', bookmarks);
+    toast('حُفظت العلامة عند: ' + label);
+  };
+
+  /* بحث داخل الكتاب */
+  $('rSearchBtn').onclick = function () {
+    openSheet('<h3>بحث في الكتاب</h3><input type="text" id="inBookQ" placeholder="كلمة أو عبارة…" style="width:100%;margin:0">' +
+      '<div class="row" style="padding:0"><button class="btn" id="inBookGo">ابحث</button></div><p class="note" id="inBookRes" style="padding:0"></p>',
+      function (sheet) {
+        sheet.querySelector('#inBookGo').onclick = function () {
+          var q = sheet.querySelector('#inBookQ').value.trim();
+          if (!q) return;
+          clearMarks();
+          var count = highlight(q);
+          sheet.querySelector('#inBookRes').textContent = count ?
+            'وُجدت ' + E.toArabicDigits(count) + ' مرة. أغلق وابحث عن التظليل الأصفر.' : 'لا نتيجة لهذه العبارة.';
+          if (count) setTimeout(function () {
+            closeSheet();
+            var m = $('bookBody').querySelector('mark');
+            if (m) m.scrollIntoView({ block: 'center' });
+          }, 700);
+        };
+      });
+  };
+  function clearMarks() {
+    $('bookBody').querySelectorAll('mark').forEach(function (m) {
+      m.replaceWith(document.createTextNode(m.textContent));
+    });
+  }
+  function highlight(q) {
+    var count = 0;
+    var walker = document.createTreeWalker($('bookBody'), NodeFilter.SHOW_TEXT);
+    var nodes = [];
+    while (walker.nextNode()) if (walker.currentNode.nodeValue.indexOf(q) >= 0) nodes.push(walker.currentNode);
+    nodes.forEach(function (node) {
+      var frag = document.createDocumentFragment(), rest = node.nodeValue, idx;
+      while ((idx = rest.indexOf(q)) >= 0) {
+        frag.appendChild(document.createTextNode(rest.slice(0, idx)));
+        var m = document.createElement('mark'); m.textContent = q; frag.appendChild(m);
+        rest = rest.slice(idx + q.length); count++;
+      }
+      frag.appendChild(document.createTextNode(rest));
+      node.parentNode.replaceChild(frag, node);
+    });
+    return count;
+  }
+
+  /* ---------- التصحيح (المرحلة الرابعة) ---------- */
+  var editing = false;
+  $('rEdit').onclick = function () {
+    editing = !editing;
+    $('bookBody').classList.toggle('editing', editing);
+    this.classList.toggle('on', editing);
+    toast(editing ? 'وضع التصحيح: انقر أي فقرة لتعديلها' : 'أُغلق وضع التصحيح');
+  };
+  $('bookBody').addEventListener('click', function (ev) {
+    if (!editing) return;
+    var el = ev.target.closest('p,.verse,h2');
+    if (!el || el.closest('.toc')) return;
+    var original = el.textContent.replace(/\s+/g, ' ').trim();
+    openSheet('<h3>تصحيح الفقرة</h3><textarea id="fixText">' + E.esc(original) + '</textarea>' +
+      '<div class="row" style="padding:0"><button class="btn" id="fixSave">حفظ التصحيح</button>' +
+      '<button class="btn alt" id="fixShare">مشاركة النسخة المصحّحة</button></div>',
+      function (sheet) {
+        sheet.querySelector('#fixSave').onclick = function () {
+          var txt = sheet.querySelector('#fixText').value.trim();
+          if (!txt) return;
+          var num = el.querySelector('.num');
+          el.innerHTML = (num ? '<span class="num">' + E.esc(num.textContent) + '</span> ' : '') +
+            E.esc(txt.replace(/^﴿[٠-٩]+﴾\s*/, ''));
+          persistOverride();
+          closeSheet(); toast('حُفظ التصحيح في نسختك من الكتاب');
+        };
+        sheet.querySelector('#fixShare').onclick = function () {
+          persistOverride();
+          saveFile(cur.title + ' - مصحّح.html', 'text/html', textToBase64(overrides[cur.id] || cur.html), true);
+        };
+      });
+  });
+  function persistOverride() {
+    clearMarks();
+    var clone = $('bookBody').cloneNode(true);
+    clone.querySelectorAll('style').forEach(function (s) { s.remove(); });
+    var doc = new DOMParser().parseFromString(cur.html, 'text/html');
+    var style = doc.querySelector('style');
+    overrides[cur.id] = '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + E.esc(cur.title) + '</title>' +
+      '<style>' + (style ? style.textContent : E.bookCSS(settings.theme)) + '</style></head><body>' +
+      clone.innerHTML + '</body></html>';
+    store.set('overrides', overrides);
+    cur.html = overrides[cur.id];
+  }
+
+  /* ---------- القراءة الصوتية ---------- */
+  var ttsQueue = [], ttsOn = false;
+  function stopTts() {
+    ttsOn = false; ttsQueue = [];
+    if (window.Android && Android.ttsStop) Android.ttsStop();
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    $('rTts').textContent = 'استماع'; $('rTts').classList.remove('on');
+  }
+  function speakNext() {
+    if (!ttsOn || !ttsQueue.length) { stopTts(); return; }
+    var text = ttsQueue.shift();
+    if (bridgeCall('ttsSpeak', [text], function () { speakNext(); })) return;
+    if (window.speechSynthesis) {
+      var u = new SpeechSynthesisUtterance(text); u.lang = 'ar-SA';
+      u.onend = speakNext; u.onerror = speakNext;
+      speechSynthesis.speak(u);
+    } else { stopTts(); toast('القراءة الصوتية غير متاحة في هذا الجهاز'); }
+  }
+  $('rTts').onclick = function () {
+    if (ttsOn) { stopTts(); return; }
+    var paras = [];
+    $('bookBody').querySelectorAll('p,.verse').forEach(function (p) {
+      if (p.getBoundingClientRect().bottom > 0) {
+        var t = p.textContent.replace(/\s+/g, ' ').trim();
+        if (t) paras.push(t);
+      }
+    });
+    if (!paras.length) { toast('لا نص للقراءة هنا'); return; }
+    ttsQueue = paras; ttsOn = true;
+    this.textContent = 'إيقاف'; this.classList.add('on');
+    toast('تُقرأ الفقرات من موضعك الحالي');
+    speakNext();
+  };
+
+  /* ---------- التصدير ---------- */
+  function domToBook() {
+    var chapters = [], curCh = null;
+    $('bookBody').childNodes.forEach(function (node) {
+      if (node.nodeType !== 1) return;
+      if (node.classList && (node.classList.contains('cover') || node.classList.contains('toc') || node.classList.contains('end'))) return;
+      if (node.tagName === 'H2') {
+        curCh = { title: node.textContent.replace(/✦/g, '').trim(), blocks: [] };
+        chapters.push(curCh); return;
+      }
+      if (!curCh) { curCh = { title: 'بداية الكتاب', blocks: [] }; chapters.push(curCh); }
+      if (node.classList && node.classList.contains('verse')) {
+        var lines = [];
+        node.querySelectorAll('span').forEach(function (s) {
+          lines.push(s.textContent.split('❁').map(function (x) { return x.trim(); }));
+        });
+        curCh.blocks.push({ type: 'verse', lines: lines });
+      } else if (node.tagName === 'P') {
+        var num = node.querySelector('.num'), isnad = node.querySelector('.isnad');
+        if (num) {
+          var n = parseInt(num.textContent.replace(/[﴿﴾٠-٩]/g, function (d) {
+            return '٠١٢٣٤٥٦٧٨٩'.indexOf(d) >= 0 ? '٠١٢٣٤٥٦٧٨٩'.indexOf(d) : '';
+          }), 10);
+          var text = node.textContent.replace(num.textContent, '').trim();
+          if (isnad) text = text.replace(isnad.textContent, '').trim();
+          curCh.blocks.push({ type: 'hadith', num: n || 0, isnad: isnad ? isnad.textContent.trim() : '', text: text });
+        } else curCh.blocks.push({ type: 'p', text: node.textContent.trim() });
+      }
+    });
+    var meta = allBooks().filter(function (b) { return b.id === cur.id; })[0] || {};
+    return { title: cur.title, author: meta.author || '', kicker: 'مِن عُيونِ الكتب', note: 'نُسخة مُنضَّدة بحُلّة الكتاب', chapters: chapters.filter(function (c) { return c.blocks.length; }) };
+  }
+  $('rExport').onclick = function () {
+    openSheet('<h3>تصدير «' + E.esc(cur.title) + '»</h3>' +
+      '<div class="item" data-act="pdf">PDF — طباعة/حفظ بصفحة A5</div>' +
+      '<div class="item" data-act="epub">EPUB — لقارئات الكتب</div>' +
+      '<div class="item" data-act="html">HTML — مشاركة الملف</div>' +
+      '<div class="item" data-act="txt">نص عادي — مشاركة</div>',
+      function (sheet) {
+        sheet.querySelectorAll('.item').forEach(function (it) {
+          it.onclick = function () {
+            closeSheet();
+            var act = it.dataset.act;
+            if (act === 'pdf') {
+              var html = E.renderBookHTML(domToBook(), settings.theme);
+              if (!bridgeCall('printHtml', [html, cur.title], function (ok, msg) { toast(msg); })) {
+                var w = window.open('', '_blank'); w.document.write(html); w.document.close(); w.print();
+              }
+            } else if (act === 'epub') {
+              var bytes = EP.buildEpub(domToBook(), settings.theme);
+              saveFile(cur.title + '.epub', 'application/epub+zip', EP.toBase64(bytes), true);
+            } else if (act === 'html') {
+              saveFile(cur.title + '.html', 'text/html', textToBase64(cur.html), true);
+            } else if (act === 'txt') {
+              saveFile(cur.title + '.txt', 'text/plain', textToBase64(E.bookToText(domToBook())), true);
+            }
+          };
+        });
+      });
+  };
+
+  /* ---------- الورقة السفلية ---------- */
+  function openSheet(html, bind) {
+    var s = $('sheet'); s.innerHTML = html; s.classList.add('on');
+    $('scrim').classList.add('on');
+    if (bind) bind(s);
+  }
+  function closeSheet() { $('sheet').classList.remove('on'); $('scrim').classList.remove('on'); }
+  $('scrim').onclick = closeSheet;
+
+  /* ---------- المرحلة الثانية: نص نظيف ---------- */
+  function cleanWikitext(t) {
+    return t
+      .replace(/__[^_\s]+__/g, '')
+      .replace(/\{\{[^}]*\}\}/g, '')
+      .replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1')
+      .replace(/\[https?:\/\/\S+\s*([^\]]*)\]/g, '$1')
+      .replace(/'{2,}/g, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/^==+\s*(.+?)\s*==+$/gm, '## $1')
+      .replace(/^\*+\s*/gm, '')
+      .replace(/\n{3,}/g, '\n\n');
+  }
+  function addBookToLibrary(book) {
+    var id = 'u' + Date.now().toString(36);
+    var html = E.renderBookHTML(book, settings.theme);
+    userBooks.unshift({ id: id, title: book.title, author: book.author, html: html });
+    store.set('books', userBooks);
+    renderLibrary();
+    return id;
+  }
+  $('wsGo').onclick = function () {
+    var q = $('wsQuery').value.trim();
+    if (!q) { toast('اكتب اسم الكتاب أولًا'); return; }
+    $('wsResults').innerHTML = '<div class="spin">جارٍ البحث في ويكي مصدر…</div>';
+    var url = 'https://ar.wikisource.org/w/api.php?action=query&list=search&format=json&srlimit=20&srsearch=' + encodeURIComponent(q);
+    fetchText(url, function (ok, text) {
+      if (!ok) { $('wsResults').innerHTML = '<p class="note">تعذّر الاتصال. تحقق من الإنترنت وحاول مجددًا.</p>'; return; }
+      var data; try { data = JSON.parse(text); } catch (e) { data = null; }
+      var hits = data && data.query && data.query.search || [];
+      if (!hits.length) { $('wsResults').innerHTML = '<p class="note">لا نتائج. جرّب اسمًا آخر أو اسم المؤلف.</p>'; return; }
+      $('wsResults').innerHTML = hits.map(function (h, i) {
+        return '<div class="card result" data-i="' + i + '"><div class="t">' + E.esc(h.title) + '</div>' +
+          '<div class="d">' + E.toArabicDigits(h.wordcount) + ' كلمة — انقر للتنزيل والتنضيد</div></div>';
+      }).join('');
+      $('wsResults').querySelectorAll('.result').forEach(function (el) {
+        el.onclick = function () { downloadWikisource(hits[+el.dataset.i].title); };
+      });
+    });
+  };
+  function downloadWikisource(title) {
+    $('wsResults').innerHTML = '<div class="spin">جارٍ تنزيل «' + E.esc(title) + '» وتنضيده…</div>';
+    var url = 'https://ar.wikisource.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&format=json&formatversion=2&titles=' + encodeURIComponent(title);
+    fetchText(url, function (ok, text) {
+      if (!ok) { toast('تعذّر التنزيل'); return; }
+      var data; try { data = JSON.parse(text); } catch (e) { data = null; }
+      var page = data && data.query && data.query.pages && data.query.pages[0];
+      var raw = page && page.revisions && page.revisions[0] && page.revisions[0].slots.main.content;
+      if (!raw) { toast('لا نص في هذه الصفحة'); return; }
+      var clean = cleanWikitext(raw);
+      if (clean.trim().length < 400) {
+        toast('هذه الصفحة قصيرة؛ ربما الكتاب مقسّم أجزاء — ابحث عن جزئه الأول');
+      }
+      var book = E.parseText(clean, { title: title.replace(/\//g, ' — '), author: 'من ويكي مصدر' });
+      var id = addBookToLibrary(book);
+      toast('أُضيف «' + title + '» إلى مكتبتك منضّدًا');
+      openBook(id);
+    });
+  }
+  $('openitiGo').onclick = function () {
+    var url = $('openitiUrl').value.trim(), title = $('openitiTitle').value.trim();
+    if (!/^https:\/\/raw\.githubusercontent\.com\/OpenITI\//.test(url)) {
+      toast('الرابط يجب أن يكون ملفًا خامًا من مستودع OpenITI'); return;
+    }
+    if (!title) { toast('اكتب عنوان الكتاب'); return; }
+    toast('جارٍ التنزيل والتنضيد…');
+    fetchText(url, function (ok, text) {
+      if (!ok || !text) { toast('تعذّر التنزيل من هذا الرابط'); return; }
+      var book = E.parseText(text, { title: title, author: 'من OpenITI' });
+      var id = addBookToLibrary(book);
+      toast('أُضيف «' + title + '» إلى مكتبتك منضّدًا');
+      openBook(id);
+    });
+  };
+
+  /* ---------- المرحلة الثالثة والخامسة: صناعة كتاب ---------- */
+  function makeBookFromForm() {
+    var title = $('mkTitle').value.trim() || 'كتاب بلا عنوان';
+    return E.parseText($('mkText').value, { title: title, author: $('mkAuthor').value.trim() });
+  }
+  $('mkImport').onclick = function () {
+    if (bridgeCall('pickTextFile', [], function (ok, payload) {
+      if (!ok) { toast(payload); return; }
+      var data = JSON.parse(payload);
+      $('mkText').value = data.text;
+      if (!$('mkTitle').value) $('mkTitle').value = data.name.replace(/\.[^.]+$/, '');
+      toast('استُورد الملف: ' + data.name);
+    })) return;
+    var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.txt,.md,text/plain';
+    inp.onchange = function () {
+      var f = inp.files[0]; if (!f) return;
+      f.text().then(function (t) {
+        $('mkText').value = t;
+        if (!$('mkTitle').value) $('mkTitle').value = f.name.replace(/\.[^.]+$/, '');
+      });
+    };
+    inp.click();
+  };
+  $('mkOcr').onclick = function () {
+    if (bridgeCall('pickImagesOcr', [], function (ok, payload) {
+      if (!ok) { toast(payload); return; }
+      var curText = $('mkText').value;
+      $('mkText').value = (curText ? curText + '\n\n' : '') + payload;
+      toast('قُرئت الصفحات؛ راجع النص وصحّحه قبل الحفظ');
+      show('make');
+    })) { toast('اختر صور الصفحات؛ القراءة داخل هاتفك وقد تأخذ وقتًا'); return; }
+    toast('قراءة الصور متاحة في تطبيق الهاتف');
+  };
+  $('mkPreview').onclick = function () {
+    if (!$('mkText').value.trim()) { toast('أدخل نصًا أو استورده أولًا'); return; }
+    var book = makeBookFromForm();
+    var html = E.renderBookHTML(book, $('mkTheme').value);
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var style = doc.querySelector('style');
+    $('mkPreviewBox').innerHTML = '<h2 class="sec"><span class="orn">✦</span> معاينة: ' +
+      E.toArabicDigits(book.chapters.length) + ' فصلًا</h2><div id="previewBody" style="margin:0 8px;border:1.5px solid var(--gold);border-radius:14px;overflow:hidden">' +
+      '<style>' + scopeCSS(style.textContent).replace(/#bookBody/g, '#previewBody') + '</style>' + doc.body.innerHTML + '</div>';
+    $('mkPreviewBox').scrollIntoView();
+  };
+  $('mkSave').onclick = function () {
+    if (!$('mkText').value.trim()) { toast('أدخل نصًا أو استورده أولًا'); return; }
+    var book = makeBookFromForm();
+    var prevTheme = settings.theme; settings.theme = $('mkTheme').value;
+    var id = addBookToLibrary(book);
+    settings.theme = prevTheme;
+    toast('حُفظ «' + book.title + '» في مكتبتك');
+    openBook(id);
+  };
+
+  /* ---------- الإعدادات ---------- */
+  function applySettings() {
+    document.body.className = 'theme-' + settings.theme;
+    document.querySelectorAll('#themePick .theme').forEach(function (el) {
+      el.classList.toggle('on', el.dataset.theme === settings.theme);
+    });
+    $('fontRange').value = settings.font;
+    $('fontSample').style.fontSize = settings.font + 'px';
+    store.set('settings', settings);
+  }
+  document.querySelectorAll('#themePick .theme').forEach(function (el) {
+    el.onclick = function () { settings.theme = el.dataset.theme; applySettings(); toast('السمة: ' + el.textContent); };
+  });
+  $('fontRange').addEventListener('input', function () {
+    settings.font = +this.value; applySettings();
+  });
+
+  applySettings();
+  renderLibrary();
+
+  /* واجهة لمحرر الكتابة */
+  window.HullatApp = {
+    store: store, toast: toast, show: show, settings: settings,
+    addBookToLibrary: addBookToLibrary, openBook: openBook,
+    bridgeCall: bridgeCall, textToBase64: textToBase64, saveFile: saveFile
+  };
+})();

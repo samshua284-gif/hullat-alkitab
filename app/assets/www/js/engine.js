@@ -1,0 +1,276 @@
+/* حُلّة الكتاب — محرك التنضيد (المرحلة صفر)
+   يحوّل نصًا منظّمًا إلى كتاب HTML منضّد بطِراز المقامات/الشمائل:
+   غلاف مزخرف، فهرس بروابط، عناوين ملوّنة، شعر موسّط، أحاديث مرقّمة.
+   يعمل في المتصفح وNode (للاختبار). */
+(function (global) {
+  'use strict';
+
+  var THEMES = {
+    heritage: { name: 'التراثي', page: '#fdf8ec', ink: '#2b2118', accent: '#0f5e5c', gold: '#c9a227', verse: '#7a4a12', muted: '#6b5a44', frame: '#0f5e5c' },
+    desert:   { name: 'الصحراوي', page: '#fbf3df', ink: '#3d2a17', accent: '#8a5a2b', gold: '#c9a227', verse: '#7c4a21', muted: '#8a6d4a', frame: '#8a5a2b' },
+    night:    { name: 'الليلي', page: '#10131c', ink: '#e8e4d8', accent: '#e9c766', gold: '#e9c766', verse: '#f0d48a', muted: '#9aa3b8', frame: '#e9c766' },
+    modern:   { name: 'العصري', page: '#ffffff', ink: '#17202b', accent: '#1458d4', gold: '#1458d4', verse: '#1458d4', muted: '#7a8699', frame: '#1458d4' }
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  /* تنظيف الترقيم: لا مسافة قبل ، . ؟ ! : ؛ ومسافة واحدة بعدها */
+  function cleanPunctuation(text) {
+    var urls = [];
+    var protectedText = String(text).replace(/https?:\/\/[^\s)]+/g, function (u) {
+      urls.push(u); return '\u0001' + (urls.length - 1) + '\u0002';
+    });
+    var cleaned = protectedText
+      .replace(/[ \t]+([،.؟!:؛])/g, '$1')
+      .replace(/([،؛:])[ \t]*/g, '$1 ')
+      .replace(/([.؟!])[ \t]+/g, '$1 ')
+      .replace(/[؟]{2,}/g, '؟')
+      .replace(/[!]{2,}/g, '!')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/ ?\n ?/g, '\n')
+      .trim();
+    return cleaned.replace(/\u0001(\d+)\u0002/g, function (m, i) { return urls[+i]; });
+  }
+
+  var AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+  function toArabicDigits(n) {
+    return String(n).replace(/[0-9]/g, function (d) { return AR_DIGITS[+d]; });
+  }
+  function fromArabicDigits(s) {
+    return String(s).replace(/[٠-٩]/g, function (d) { return AR_DIGITS.indexOf(d); });
+  }
+
+  function isVerseLine(line) {
+    return /❁|\.{4,}|\*{3,}|%~%/.test(line);
+  }
+  function splitVerse(line) {
+    var parts = line.split(/❁|\.{4,}|\*{3,}|%~%/).map(function (p) { return p.trim(); }).filter(Boolean);
+    return parts;
+  }
+
+  /* كشف العناوين: # أو ##، أو سطر قصير يبدأ بباب/المقامة/الفصل/الكتاب، أو بين قوسين مزخرفين */
+  function headingOf(line) {
+    var t = line.trim();
+    if (!t) return null;
+    var m = t.match(/^#{1,3}\s+(.+)$/);
+    if (m) return m[1].trim();
+    m = t.match(/^(?:###\s*\|?\s*)?\(\s*(المقامة[^)]*)\)$/);
+    if (m) return m[1].trim();
+    if (t.length <= 70 && /^(بابُ?\s|الْبَابُ\s|المقامةُ?\s|الْمَقَامَةُ\s|الفصلُ?\s|الكتابُ?\s|مقدمة|الخاتمة|فهرس)/.test(t)
+        && !/[.؟!]$/.test(t)) {
+      return t;
+    }
+    return null;
+  }
+
+  /* حديث مرقّم: يبدأ برقم ثم - أو . أو ) */
+  function hadithOf(line) {
+    var t = line.trim();
+    var m = t.match(/^\(?\s*([0-9٠-٩]{1,4})\s*[-.)]\s+(.{10,})$/);
+    if (!m) return null;
+    var num = parseInt(fromArabicDigits(m[1]), 10);
+    var body = m[2].trim();
+    var isnad = '', matn = body;
+    if (/(حدثنا|أخبرنا|حدّثنا|أخبرني|حدثني)/.test(body)) {
+      var idx = body.indexOf('قال:');
+      if (idx > 0 && idx < body.length - 10) {
+        isnad = body.slice(0, idx + 4).trim();
+        matn = body.slice(idx + 4).trim();
+      }
+    }
+    return { type: 'hadith', num: num, isnad: isnad, text: matn };
+  }
+
+  /* تحليل النص الخام إلى كتاب منظّم */
+  function parseText(raw, opts) {
+    opts = opts || {};
+    var text = String(raw || '').replace(/\r\n?/g, '\n');
+    // إزالة علامات OpenITI إن وجدت
+    text = text.replace(/^#META#.*$/gm, '')
+               .replace(/^###\s*\|\s*\(\s*([^)]*)\)\s*$/gm, '## $1')
+               .replace(/^###\s*\|/gm, '## ')
+               .replace(/^#\s+/gm, '')
+               .replace(/^~~/gm, '')
+               .replace(/PageV\d+P\d+/g, '')
+               .replace(/\bms\d+\b/g, '');
+    var lines = text.split('\n');
+    var chapters = [];
+    var cur = null;
+    function ensureChapter(title) {
+      cur = { title: title || 'بداية الكتاب', blocks: [] };
+      chapters.push(cur);
+      return cur;
+    }
+    var paraBuf = [];
+    function flushPara() {
+      if (!paraBuf.length) return;
+      var joined = cleanPunctuation(paraBuf.join(' '));
+      paraBuf = [];
+      if (!joined) return;
+      if (!cur) ensureChapter(opts.firstChapter || 'بداية الكتاب');
+      var h = hadithOf(joined);
+      if (h) { h.text = cleanPunctuation(h.text); h.isnad = cleanPunctuation(h.isnad); cur.blocks.push(h); }
+      else cur.blocks.push({ type: 'p', text: joined });
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var t = line.trim();
+      if (!t) { flushPara(); continue; }
+      var head = headingOf(t);
+      if (head) { flushPara(); ensureChapter(cleanPunctuation(head)); continue; }
+      var imgM = t.match(/^\[\[صورة:([A-Za-z0-9_-]+)\]\]$/);
+      if (imgM) {
+        flushPara();
+        if (!cur) ensureChapter(opts.firstChapter || 'بداية الكتاب');
+        cur.blocks.push({ type: 'image', id: imgM[1] });
+        continue;
+      }
+      if (isVerseLine(t)) {
+        flushPara();
+        if (!cur) ensureChapter(opts.firstChapter || 'بداية الكتاب');
+        var parts = splitVerse(t);
+        var last = cur.blocks[cur.blocks.length - 1];
+        if (last && last.type === 'verse') last.lines.push(parts);
+        else cur.blocks.push({ type: 'verse', lines: [parts] });
+        continue;
+      }
+      // سطر حديث مرقّم يبدأ فقرة جديدة دائمًا
+      if (/^\(?\s*[0-9٠-٩]{1,4}\s*[-.)]\s+/.test(t) && paraBuf.length) flushPara();
+      paraBuf.push(t);
+    }
+    flushPara();
+    chapters = chapters.filter(function (c) { return c.blocks.length; });
+    if (!chapters.length) chapters = [{ title: 'بداية الكتاب', blocks: [{ type: 'p', text: cleanPunctuation(text) }] }];
+    return {
+      title: opts.title || 'كتاب بلا عنوان',
+      author: opts.author || '',
+      kicker: opts.kicker || 'مِن عُيونِ الكتب',
+      note: opts.note || 'نُسخة مُنضَّدة بخطٍّ واضح، بألوانٍ تليق بسردها',
+      chapters: chapters
+    };
+  }
+
+  function bookCSS(theme) {
+    var t = THEMES[theme] || THEMES.desert;
+    return [
+      '@page{size:A5;margin:18mm 16mm 20mm;background:' + t.page + ';',
+      '@bottom-center{content:counter(page);color:' + t.muted + ';font-size:11pt}}',
+      '@page :first{@bottom-center{content:none}}',
+      'body{font-family:"Noto Naskh Arabic","Traditional Arabic",serif;background:' + t.page + ';color:' + t.ink + ';font-size:1.22rem;line-height:2.05;text-align:justify;margin:0;padding:1.2rem 1.1rem 3rem}',
+      '.cover{text-align:center;padding-top:8vh}',
+      '.frame{border:2.5px solid ' + t.frame + ';outline:1px solid ' + t.gold + ';outline-offset:6px;padding:2.2rem 1rem}',
+      '.kicker{color:' + t.accent + ';font-size:1.05rem}',
+      '.cover h1{font-size:2.1rem;color:' + t.accent + ';margin:1.2rem 0 .4rem;line-height:1.5}',
+      '.author{font-size:1.25rem;color:' + t.muted + '}',
+      '.orn{color:' + t.gold + ';font-size:1.2rem;margin:1rem 0}',
+      '.note{font-size:.95rem;color:' + t.muted + '}',
+      'h2.ch{text-align:center;color:' + t.accent + ';font-size:1.5rem;margin:2.2rem 0 1rem;line-height:1.7;page-break-before:always}',
+      'h2.ch .orn{display:block;color:' + t.gold + ';font-size:.95rem;margin-top:.3rem;letter-spacing:6px}',
+      'p{margin:0 0 .8rem;text-indent:1.6rem}',
+      'p.first{text-indent:0}',
+      'p.first::first-letter{font-size:1.7rem;color:' + t.accent + ';font-weight:bold}',
+      'p.hadith{text-indent:0}',
+      '.num{color:' + t.gold + ';font-weight:bold}',
+      '.isnad{color:' + t.muted + ';font-size:.94em}',
+      '.verse{text-align:center;color:' + t.verse + ';line-height:2.1;margin:.8rem 0}',
+      '.verse span{display:block}',
+      '.end{text-align:center;color:' + t.gold + ';margin-top:1.4rem;letter-spacing:8px}',
+      '.toc h2{text-align:center;color:' + t.accent + ';font-size:1.5rem}',
+      '.toc ol{list-style:none;padding:0;line-height:2.0;font-size:1.05rem}',
+      '.toc a{color:' + t.ink + ';text-decoration:none}',
+      'mark{background:#ffe9a8;color:#3d2a17;border-radius:3px;padding:0 2px}',
+      'a.extlink{color:' + t.accent + ';text-decoration:underline;text-underline-offset:3px;font-weight:bold}'
+    ].join('\n');
+  }
+
+  /* روابط داخل النص: [نص](https://…) وروابط عارية */
+  function renderInline(text) {
+    var out = esc(text);
+    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+      '<a href="$2" class="extlink">$1</a>');
+    out = out.replace(/(^|[^"'>=])(https?:\/\/[^\s<]+)/g,
+      '$1<a href="$2" class="extlink">$2</a>');
+    return out;
+  }
+  function isValidUrl(u) {
+    try { var x = new URL(u); return x.protocol === 'http:' || x.protocol === 'https:'; }
+    catch (e) { return false; }
+  }
+
+  function renderBlock(b, isFirst, images) {
+    if (b.type === 'image') {
+      var img = (images || {})[b.id];
+      if (!img) return '';
+      var w = img.size === 'small' ? '45%' : img.size === 'medium' ? '70%' : '100%';
+      return '<figure style="text-align:center;margin:1rem 0"><img src="' + img.data + '" ' +
+        'style="width:' + w + ';max-width:100%;border-radius:10px;border:1px solid #c9a227" alt=""/>' +
+        (img.caption ? '<figcaption style="font-size:.9em;color:#8a6d4a;margin-top:.4rem">' + esc(img.caption) + '</figcaption>' : '') +
+        '</figure>';
+    }
+    if (b.type === 'verse') {
+      return '<div class="verse">' + b.lines.map(function (parts) {
+        return '<span>' + parts.map(renderInline).join(' ❁ ') + '</span>';
+      }).join('') + '</div>';
+    }
+    if (b.type === 'hadith') {
+      return '<p class="hadith"><span class="num">﴿' + toArabicDigits(b.num) + '﴾</span> ' +
+        (b.isnad ? '<span class="isnad">' + esc(b.isnad) + '</span> ' : '') + renderInline(b.text) + '</p>';
+    }
+    return '<p' + (isFirst ? ' class="first"' : '') + '>' + renderInline(b.text) + '</p>';
+  }
+
+  /* HTML كامل للكتاب: غلاف + فهرس + فصول */
+  function renderBookHTML(book, theme) {
+    theme = theme || 'desert';
+    var toc = book.chapters.map(function (c, i) {
+      return '<li><a href="#ch' + (i + 1) + '">' + esc(c.title) + '</a></li>';
+    }).join('');
+    var body = book.chapters.map(function (c, i) {
+      var blocks = c.blocks.map(function (b, j) { return renderBlock(b, j === 0, book.images); }).join('\n');
+      return '<h2 class="ch" id="ch' + (i + 1) + '">' + esc(c.title) +
+        '<span class="orn">✦ ✦ ✦</span></h2>\n' + blocks + '\n<div class="end">❁ ❁ ❁</div>';
+    }).join('\n');
+    return '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<title>' + esc(book.title) + '</title><style>' + bookCSS(theme) + '</style></head><body>' +
+      '<div class="cover"><div class="frame">' +
+      '<div class="kicker">' + esc(book.kicker) + '</div>' +
+      '<h1>' + esc(book.title) + '</h1>' +
+      '<div class="orn">✦ ❁ ✦</div>' +
+      (book.author ? '<div class="author">' + esc(book.author) + '</div><div class="orn">✦ ❁ ✦</div>' : '') +
+      '<div class="note">' + esc(book.note) + '</div>' +
+      '</div></div>' +
+      '<div class="toc"><h2>الفهرس<span class="orn">✦ ✦ ✦</span></h2><ol>' + toc + '</ol></div>' +
+      body + '</body></html>';
+  }
+
+  /* نص عادي من الكتاب (للمشاركة والقراءة الصوتية والتصحيح) */
+  function bookToText(book) {
+    var out = [book.title, book.author, ''];
+    book.chapters.forEach(function (c) {
+      out.push('## ' + c.title, '');
+      c.blocks.forEach(function (b) {
+        if (b.type === 'image') out.push('[[صورة:' + b.id + ']]');
+        else if (b.type === 'verse') b.lines.forEach(function (p) { out.push(p.join(' ❁ ')); });
+        else if (b.type === 'hadith') out.push(b.num + ' - ' + (b.isnad ? b.isnad + ' ' : '') + b.text);
+        else out.push(b.text);
+        out.push('');
+      });
+    });
+    return out.join('\n');
+  }
+
+  var api = {
+    THEMES: THEMES, esc: esc, cleanPunctuation: cleanPunctuation,
+    toArabicDigits: toArabicDigits, parseText: parseText,
+    renderBookHTML: renderBookHTML, bookCSS: bookCSS, bookToText: bookToText,
+    headingOf: headingOf, hadithOf: hadithOf, isVerseLine: isVerseLine,
+    renderInline: renderInline, isValidUrl: isValidUrl
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  global.HullatEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);

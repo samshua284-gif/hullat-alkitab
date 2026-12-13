@@ -1,0 +1,360 @@
+package com.hullat.alkitab;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Toast;
+
+import com.googlecode.tesseract.android.TessBaseAPI;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+    private WebView web;
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private String pendingTextCb, pendingOcrCb, pendingImageCb, ttsCb;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setDefaultTextEncodingName("UTF-8");
+        web.setWebViewClient(new WebViewClient());
+        web.addJavascriptInterface(new Bridge(), "Android");
+        setContentView(web);
+        web.loadUrl("file:///android_asset/www/index.html");
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                int r = tts.setLanguage(new Locale("ar"));
+                ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override public void onStart(String id) {}
+                    @Override public void onDone(String id) { fireTtsCb(); }
+                    @Override public void onError(String id) { fireTtsCb(); }
+                });
+            }
+        });
+    }
+
+    private void fireTtsCb() {
+        String cb = ttsCb; ttsCb = null;
+        if (cb != null) callback(cb, true, "");
+    }
+
+    private void callback(String id, boolean ok, String payload) {
+        ui.post(() -> web.evaluateJavascript(
+            "HullatCallback(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(payload) + ")", null));
+    }
+
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("HullatBack()", value -> {
+            if (!"true".equals(value)) finish();
+        });
+    }
+
+    @Override protected void onDestroy() {
+        if (tts != null) { tts.stop(); tts.shutdown(); }
+        super.onDestroy();
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null) {
+            if (pendingTextCb != null) { callback(pendingTextCb, false, "أُلغي الاختيار"); pendingTextCb = null; }
+            if (pendingOcrCb != null) { callback(pendingOcrCb, false, "أُلغي الاختيار"); pendingOcrCb = null; }
+            if (pendingImageCb != null) { callback(pendingImageCb, false, "أُلغي الاختيار"); pendingImageCb = null; }
+            return;
+        }
+        if (req == 41 && pendingTextCb != null) {
+            String cb = pendingTextCb; pendingTextCb = null;
+            Uri uri = data.getData();
+            new Thread(() -> {
+                try {
+                    String text = readUriText(uri, 4 * 1024 * 1024);
+                    String name = uri.getLastPathSegment();
+                    JSONObject o = new JSONObject();
+                    o.put("name", name == null ? "ملف نصي" : name);
+                    o.put("text", text);
+                    callback(cb, true, o.toString());
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّرت قراءة الملف: " + e.getMessage());
+                }
+            }).start();
+        }
+        if (req == 43 && pendingImageCb != null) {
+            String cb = pendingImageCb; pendingImageCb = null;
+            Uri uri = data.getData();
+            new Thread(() -> {
+                try {
+                    Bitmap bmp = decodeDownsampled(uri, 1200);
+                    if (bmp == null) { callback(cb, false, "تعذّرت قراءة الصورة"); return; }
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 80, out);
+                    bmp.recycle();
+                    callback(cb, true, "data:image/jpeg;base64," +
+                        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّرت قراءة الصورة: " + e.getMessage());
+                }
+            }).start();
+        }
+        if (req == 42 && pendingOcrCb != null) {
+            String cb = pendingOcrCb; pendingOcrCb = null;
+            ArrayList<Uri> uris = new ArrayList<>();
+            if (data.getClipData() != null) {
+                for (int i = 0; i < data.getClipData().getItemCount(); i++)
+                    uris.add(data.getClipData().getItemAt(i).getUri());
+            } else if (data.getData() != null) uris.add(data.getData());
+            runOcr(uris, cb);
+        }
+    }
+
+    private String readUriText(Uri uri, int cap) throws Exception {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                if (out.size() > cap) throw new Exception("الملف أكبر من الحد المسموح");
+            }
+            return out.toString("UTF-8");
+        }
+    }
+
+    private void runOcr(ArrayList<Uri> uris, String cb) {
+        new Thread(() -> {
+            try {
+                File tessDir = new File(getFilesDir(), "tessdata");
+                if (!tessDir.exists()) tessDir.mkdirs();
+                File dataFile = new File(tessDir, "ara.traineddata");
+                if (!dataFile.exists()) {
+                    try (InputStream in = getAssets().open("tessdata/ara.traineddata");
+                         OutputStream out = new FileOutputStream(dataFile)) {
+                        byte[] buf = new byte[16384]; int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                }
+                TessBaseAPI api = new TessBaseAPI();
+                if (!api.init(getFilesDir().getAbsolutePath(), "ara")) {
+                    callback(cb, false, "تعذّر تشغيل محرك القراءة");
+                    return;
+                }
+                StringBuilder all = new StringBuilder();
+                for (int i = 0; i < uris.size(); i++) {
+                    final int page = i + 1;
+                    ui.post(() -> Toast.makeText(this,
+                        "جارٍ قراءة الصفحة " + page + " من " + uris.size(), Toast.LENGTH_SHORT).show());
+                    Bitmap bmp = decodeDownsampled(uris.get(i), 2400);
+                    if (bmp == null) continue;
+                    api.setImage(bmp);
+                    String text = api.getUTF8Text();
+                    if (text != null && !text.trim().isEmpty()) {
+                        if (all.length() > 0) all.append("\n\n");
+                        all.append(text.trim());
+                    }
+                    bmp.recycle();
+                }
+                api.recycle();
+                if (all.length() == 0) callback(cb, false, "لم يُقرأ نص من الصور؛ جرّب صورًا أوضح");
+                else callback(cb, true, all.toString());
+            } catch (Exception e) {
+                callback(cb, false, "تعذّرت قراءة الصور: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    private Bitmap decodeDownsampled(Uri uri, int maxDim) throws Exception {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            BitmapFactory.decodeStream(in, null, bounds);
+        }
+        int sample = 1;
+        while (Math.max(bounds.outWidth, bounds.outHeight) / sample > maxDim) sample *= 2;
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = sample;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            return BitmapFactory.decodeStream(in, null, opts);
+        }
+    }
+
+    public class Bridge {
+        @JavascriptInterface public String storeGet(String key) {
+            return getSharedPreferences("hullat", MODE_PRIVATE).getString(key, null);
+        }
+
+        @JavascriptInterface public void storeSet(String key, String value) {
+            getSharedPreferences("hullat", MODE_PRIVATE).edit().putString(key, value).apply();
+        }
+
+        @JavascriptInterface public String readAsset(String path) {
+            try (InputStream in = getAssets().open("www/" + path)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                return out.toString("UTF-8");
+            } catch (Exception e) { return ""; }
+        }
+
+        @JavascriptInterface public void fetchUrl(String url, String cb) {
+            new Thread(() -> {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(20000); c.setReadTimeout(60000);
+                    c.setRequestProperty("User-Agent", "HullatAlkitab/1.0 (Arabic heritage book typesetter)");
+                    c.setInstanceFollowRedirects(true);
+                    int code = c.getResponseCode();
+                    InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384]; int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        if (out.size() > 12 * 1024 * 1024) throw new Exception("النص أكبر من الحد المسموح");
+                    }
+                    if (code >= 400) callback(cb, false, "خطأ من الخادم: " + code);
+                    else callback(cb, true, out.toString("UTF-8"));
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّر الاتصال: " + e.getMessage());
+                }
+            }).start();
+        }
+
+        @JavascriptInterface public void pickTextFile(String cb) {
+            pendingTextCb = cb;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.setType("text/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+            ui.post(() -> startActivityForResult(i, 41));
+        }
+
+        @JavascriptInterface public void openUrl(String url, String cb) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                ui.post(() -> startActivity(i));
+                callback(cb, true, "");
+            } catch (Exception e) {
+                callback(cb, false, "لا متصفح لفتح الرابط");
+            }
+        }
+
+        @JavascriptInterface public void pickImage(String cb) {
+            pendingImageCb = cb;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.setType("image/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+            ui.post(() -> startActivityForResult(i, 43));
+        }
+
+        @JavascriptInterface public void pickImagesOcr(String cb) {
+            pendingOcrCb = cb;
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.setType("image/*"); i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            ui.post(() -> startActivityForResult(i, 42));
+        }
+
+        private File writeShared(String name, String base64) throws Exception {
+            File dir = new File(getCacheDir(), "shared");
+            if (!dir.exists()) dir.mkdirs();
+            File f = new File(dir, name.replaceAll("[/\\\\]", "_"));
+            try (OutputStream out = new FileOutputStream(f)) {
+                out.write(Base64.decode(base64, Base64.DEFAULT));
+            }
+            return f;
+        }
+
+        @JavascriptInterface public void shareFile(String name, String mime, String base64, String cb) {
+            new Thread(() -> {
+                try {
+                    File f = writeShared(name, base64);
+                    Uri uri = Uri.parse("content://com.hullat.alkitab.share/" + Uri.encode(f.getName()));
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType(mime);
+                    i.putExtra(Intent.EXTRA_STREAM, uri);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    ui.post(() -> startActivity(Intent.createChooser(i, "مشاركة الكتاب")));
+                    callback(cb, true, "اختر وسيلة المشاركة");
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّرت المشاركة: " + e.getMessage());
+                }
+            }).start();
+        }
+
+        @JavascriptInterface public void saveToDownloads(String name, String mime, String base64, String cb) {
+            new Thread(() -> {
+                try {
+                    File dir = getExternalFilesDir(null);
+                    File f = new File(dir, name.replaceAll("[/\\\\]", "_"));
+                    try (OutputStream out = new FileOutputStream(f)) {
+                        out.write(Base64.decode(base64, Base64.DEFAULT));
+                    }
+                    callback(cb, true, "حُفظ في مجلد التطبيق: " + f.getName());
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّر الحفظ: " + e.getMessage());
+                }
+            }).start();
+        }
+
+        @JavascriptInterface public void printHtml(final String html, final String title, final String cb) {
+            ui.post(() -> {
+                WebView pv = new WebView(MainActivity.this);
+                pv.setWebViewClient(new WebViewClient() {
+                    @Override public void onPageFinished(WebView view, String url) {
+                        PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                        PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(title);
+                        PrintAttributes attrs = new PrintAttributes.Builder()
+                            .setMediaSize(PrintAttributes.MediaSize.ISO_A5)
+                            .setResolution(new PrintAttributes.Resolution("pdf", "pdf", 300, 300))
+                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                            .build();
+                        pm.print(title, adapter, attrs);
+                        callback(cb, true, "اختر «حفظ كـ PDF» من قائمة الطباعة");
+                    }
+                });
+                pv.loadDataWithBaseURL("file:///android_asset/www/", html, "text/html", "UTF-8", null);
+            });
+        }
+
+        @JavascriptInterface public void ttsSpeak(String text, String cb) {
+            if (!ttsReady) { callback(cb, false, "لا صوت عربي في هذا الجهاز"); return; }
+            ttsCb = cb;
+            String t = text.length() > 3500 ? text.substring(0, 3500) : text;
+            int r = tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "hullat");
+            if (r == TextToSpeech.ERROR) fireTtsCb();
+        }
+
+        @JavascriptInterface public void ttsStop() {
+            ttsCb = null;
+            if (tts != null) tts.stop();
+        }
+    }
+}
