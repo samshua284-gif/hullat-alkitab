@@ -6,6 +6,16 @@
   var drafts = A.store.get('drafts', []); // [{id,title,author,style,pages:[{title,text,style}],updated}]
   var cur = null, pageIdx = 0, saveTimer = null;
   var DEFAULT_STYLE = { font: "'Noto Naskh Arabic',serif", size: 20, color: '#3d2a17', bg: '#fbf3df' };
+  /* لون وحجم مستقلان لعنوان الكتاب واسم الكاتب (1.17)، وافتراضيهما
+     مظهرهما الحالي تمامًا (لون قالب الصحراوي وحجماه في القارئ)
+     فلا يتغير كتابه القائم حتى يغيّر بنفسه */
+  var DEFAULT_TITLE_STYLE = { color: '#8a5a2b', size: 42 };
+  var DEFAULT_AUTHOR_STYLE = { color: '#8a6d4a', size: 23 };
+  var DEFAULT_PAGE_TITLE_SIZE = 28; /* حجم عنوان الصفحة الحالي في القارئ */
+  function ensureTitleStyles(d) {
+    if (!d.titleStyle) d.titleStyle = Object.assign({}, DEFAULT_TITLE_STYLE);
+    if (!d.authorStyle) d.authorStyle = Object.assign({}, DEFAULT_AUTHOR_STYLE);
+  }
 
   function persist() { A.store.set('drafts', drafts); }
   function autosave() {
@@ -45,6 +55,8 @@
   function newDraft() {
     var d = {
       id: 'd' + Date.now().toString(36), title: '', author: '',
+      titleStyle: Object.assign({}, DEFAULT_TITLE_STYLE),
+      authorStyle: Object.assign({}, DEFAULT_AUTHOR_STYLE),
       style: Object.assign({}, DEFAULT_STYLE),
       pages: [{ title: '', text: '', style: Object.assign({}, DEFAULT_STYLE) }], images: {}, updated: Date.now()
     };
@@ -57,9 +69,11 @@
     if (cur && cur.id !== id) { clearTimeout(saveTimer); autosave(); }
     cur = drafts.filter(function (d) { return d.id === id; })[0];
     if (!cur) return;
+    ensureTitleStyles(cur); /* مسودة قديمة: الافتراضي مظهرها الحالي */
     pageIdx = 0;
     $('wrEditor').style.display = 'block';
     $('wrTitle').value = cur.title; $('wrAuthor').value = cur.author;
+    renderTitleStyles();
     renderPage();
     $('wrEditor').scrollIntoView();
   }
@@ -67,6 +81,58 @@
     var p = cur.pages[pageIdx];
     return Object.assign({}, cur.style, p.style || {});
   }
+  /* معاينة لون عنوان الكتاب واسم الكاتب وحجميهما في حقليهما،
+     واختياراتهما مستقلة عن لون متن الصفحات وحجمه */
+  function renderTitleStyles() {
+    if (!cur) return;
+    ensureTitleStyles(cur);
+    $('wrTitleColor').value = cur.titleStyle.color;
+    $('wrTitleSize').value = cur.titleStyle.size;
+    $('wrTitleSizeVal').textContent = E.toArabicDigits(cur.titleStyle.size);
+    $('wrTitle').style.color = cur.titleStyle.color;
+    $('wrTitle').style.fontSize = Math.min(34, cur.titleStyle.size) + 'px';
+    $('wrAuthorColor').value = cur.authorStyle.color;
+    $('wrAuthorSize').value = cur.authorStyle.size;
+    $('wrAuthorSizeVal').textContent = E.toArabicDigits(cur.authorStyle.size);
+    $('wrAuthor').style.color = cur.authorStyle.color;
+    $('wrAuthor').style.fontSize = Math.min(30, cur.authorStyle.size) + 'px';
+  }
+  function applyTitleStyleChange() {
+    if (!cur) return;
+    ensureTitleStyles(cur);
+    cur.titleStyle = { color: $('wrTitleColor').value, size: +$('wrTitleSize').value };
+    cur.authorStyle = { color: $('wrAuthorColor').value, size: +$('wrAuthorSize').value };
+    renderTitleStyles();
+    syncFromForm(); cur.updated = Date.now(); persist();
+    $('wrSaved').textContent = 'حُفظت المسودة تلقائيًا في هاتفك ✓';
+  }
+  ['wrTitleColor', 'wrTitleSize', 'wrAuthorColor', 'wrAuthorSize'].forEach(function (id) {
+    $(id).addEventListener('input', applyTitleStyleChange);
+    $(id).addEventListener('change', applyTitleStyleChange);
+  });
+  /* لون عنوان الصفحة وحجمه مستقلان عن متنها، ولكل صفحة اختيارها */
+  function renderPageTitleStyle() {
+    var p = cur.pages[pageIdx], st = pageStyle();
+    var ts = p.titleStyle || { color: st.color, size: DEFAULT_PAGE_TITLE_SIZE };
+    $('wrPageTitleColor').value = ts.color;
+    $('wrPageTitleSize').value = ts.size;
+    $('wrPageTitleSizeVal').textContent = E.toArabicDigits(ts.size);
+    $('wrPageTitle').style.color = ts.color;
+    $('wrPageTitle').style.fontSize = Math.min(32, ts.size) + 'px';
+  }
+  function applyPageTitleStyleChange() {
+    if (!cur) return;
+    cur.pages[pageIdx].titleStyle = {
+      color: $('wrPageTitleColor').value, size: +$('wrPageTitleSize').value
+    };
+    renderPageTitleStyle();
+    syncFromForm(); cur.updated = Date.now(); persist();
+    $('wrSaved').textContent = 'حُفظت المسودة تلقائيًا في هاتفك ✓';
+  }
+  ['wrPageTitleColor', 'wrPageTitleSize'].forEach(function (id) {
+    $(id).addEventListener('input', applyPageTitleStyleChange);
+    $(id).addEventListener('change', applyPageTitleStyleChange);
+  });
   /* محرر يعرض الصور في مواضعها: صيغة الحفظ باقية كما هي
      (نص فيه [[صورة:id]])، والعرض يحوّل العلامة صورةً فعليًا
      داخل الصفحة، والحفظ يعيدها علامة في النص المحفوظ */
@@ -127,6 +193,7 @@
     var p = cur.pages[pageIdx], st = pageStyle();
     $('wrCounter').textContent = 'الصفحة ' + E.toArabicDigits(pageIdx + 1) + ' من ' + E.toArabicDigits(cur.pages.length);
     $('wrPageTitle').value = p.title || '';
+    renderPageTitleStyle();
     var ta = $('wrPage');
     ta.innerHTML = textToEditorHTML(p.text || '');
     ta.style.fontFamily = st.font;
@@ -162,7 +229,9 @@
   $('wrAddPage').onclick = function () {
     if (!cur) return;
     syncFromForm(); /* محتوى الصفحة الحالية يُحفظ فيها هي أولًا */
-    cur.pages.splice(pageIdx + 1, 0, { title: '', text: '', style: pageStyle() }); /* تبدأ بمظهر الحالية ثم تستقل */
+    cur.pages.splice(pageIdx + 1, 0, { title: '', text: '', style: pageStyle(),
+      titleStyle: cur.pages[pageIdx].titleStyle
+        ? Object.assign({}, cur.pages[pageIdx].titleStyle) : null }); /* تبدأ بمظهر الحالية ثم تستقل */
     pageIdx++;
     /* بلا autosave قبل العرض: مزامنتها تكتب محرر الصفحة السابقة
        فوق الصفحة الجديدة الفارغة فتظهر نسخة منها لا صفحة مستقلة */
@@ -220,18 +289,26 @@
   /* التنضيد: كل صفحة فصل بعنوانها، بأنماط الكاتب */
   function draftToBook() {
     syncFromForm();
-    var chapters = cur.pages.map(function (p, i) {
+    ensureTitleStyles(cur);
+    /* كل صفحة كتبها صفحة كتاب واحدة بمحتواها، بلا عنوان تلقائي
+       «الصفحة ١» فوقها (1.17): عنوانها الاختياري وحده إن كتبه،
+       وصفحة فارغة تبقى صفحة في الكتاب لا تُحذف من عدده */
+    var chapters = cur.pages.map(function (p) {
       var parsed = E.parseText(p.text || '', {});
       var blocks = [];
       parsed.chapters.forEach(function (c) { blocks = blocks.concat(c.blocks); });
-      return { title: p.title || ('الصفحة ' + E.toArabicDigits(i + 1)), blocks: blocks,
+      if (!blocks.length) blocks = [{ type: 'p', text: '' }];
+      return { title: p.title || '', blocks: blocks,
+        titleStyle: p.titleStyle ? Object.assign({}, p.titleStyle) : null,
         style: Object.assign({}, cur.style, p.style || {}) }; /* كل صفحة بنمطها المستقل */
-    }).filter(function (c) { return c.blocks.length; });
+    });
     return {
       writer: true, /* كتاب كاتب: أنماط صفحاته كما اختارها، بلا حرف أول مميز */
       title: cur.title || 'كتاب بلا عنوان', author: cur.author, images: cur.images || {},
+      titleStyle: Object.assign({}, cur.titleStyle),
+      authorStyle: Object.assign({}, cur.authorStyle),
       kicker: 'من تأليف الكاتب', note: 'نُسخة مُنضَّدة بحُلّة الكتاب',
-      chapters: chapters.length ? chapters : [{ title: 'الصفحة ١', blocks: [{ type: 'p', text: '' }] }]
+      chapters: chapters
     };
   }
   function styledBookHTML() {

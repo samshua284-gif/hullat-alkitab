@@ -233,44 +233,74 @@
      مضمّنًا في قسم الفصل نفسه فيصل القارئ وPDF معًا ولا يستبدله
      لون القالب (كان يُطبق على العنوان وحده في PDF ولا يصل القارئ) */
   function chapterStyleAttr(c) {
-    if (!c.style) return '';
-    var s = c.style;
-    return ' style="font-family:' + esc(s.font) +
+    if (!c.style && !c.titleStyle) return '';
+    var s = c.style || {};
+    var out = ' style="';
+    if (c.style) out += 'font-family:' + esc(s.font) +
       ';font-size:' + (s.size / 16) + 'rem;color:' + esc(s.color) +
-      ';background:' + esc(s.bg) + ';padding:1rem;border-radius:12px"';
+      ';background:' + esc(s.bg) + ';padding:1rem;border-radius:12px;';
+    /* لون عنوان الصفحة وحجمه مستقلان عن لون متنها وحجمه (1.17) */
+    if (c.titleStyle) out += '--ptc:' + esc(c.titleStyle.color) +
+      ';--pts:' + (+c.titleStyle.size || 28) + 'px;';
+    return out + '"';
+  }
+  /* لون وحجم مستقلان لعنوان الكتاب واسم الكاتب (1.17): متغيرات
+     CSS حتى يبقى الليلي والأبيض والأسود في القارئ قادرين على قلبها */
+  function titleVars(st, cVar, sVar) {
+    if (!st) return '';
+    return ' style="' + cVar + ':' + esc(st.color) + ';' + sVar + ':' +
+      (+st.size || 20) + 'px"';
   }
 
   /* HTML كامل للكتاب: غلاف + فهرس + فصول */
   function renderBookHTML(book, theme) {
     theme = theme || 'desert';
+    /* الفهرس بعناوين الكاتب فقط: صفحة بلا عنوان لا تدخله بعنوان
+       تلقائي «الصفحة ١» (شكوى Hilal في 1.17)، ولون عنوانها وحجمه
+       المستقلان يظهران في مدخلها بالفهرس كما في صفحتها */
     var toc = book.chapters.map(function (c, i) {
-      return '<li><a href="#ch' + (i + 1) + '">' + esc(c.title) + '</a></li>';
+      if (!c.title) return '';
+      var vars = c.titleStyle
+        ? ' style="--ptc:' + esc(c.titleStyle.color) + ';--pts:' + (+c.titleStyle.size || 28) + 'px"' : '';
+      return '<li' + vars + '><a href="#ch' + (i + 1) + '"' +
+        (c.titleStyle ? ' class="toc-ptitle"' : '') + '>' + esc(c.title) + '</a></li>';
     }).join('');
     var body = book.chapters.map(function (c, i) {
       var blocks = c.blocks.map(function (b, j) { return renderBlock(b, j === 0, book.images); }).join('\n');
-      var head = '<h2 class="ch"' + (c.style ? '' : ' id="ch' + (i + 1) + '"') + '>' + esc(c.title) +
-        '<span class="orn">✦ ✦ ✦</span></h2>\n' + blocks + '\n<div class="end">❁ ❁ ❁</div>';
-      if (c.style)
+      /* لا عنوان تلقائي فوق محتوى الكاتب: إن كتب عنوان صفحة ظهر
+         عنوانه هو فقط، وإلا بدأت الصفحة بمحتواها مباشرة */
+      var head = (c.title
+        ? '<h2 class="ch' + (c.titleStyle ? ' ptitle' : '') + '"' +
+          (c.style || c.titleStyle ? '' : ' id="ch' + (i + 1) + '"') + '>' + esc(c.title) +
+          '<span class="orn">✦ ✦ ✦</span></h2>\n'
+        : '') + blocks + '\n<div class="end">❁ ❁ ❁</div>';
+      if (c.style || c.titleStyle)
         return '<section class="writer-chapter" id="ch' + (i + 1) + '"' +
           chapterStyleAttr(c) + '>' + head + '</section>';
       return head;
     }).join('\n');
     /* كتب الكاتب: لا حرف أول مميز، وعنوان الصفحة وشعرها بلون
-       الكاتب المختار لا بلون القالب */
+       الكاتب المختار لا بلون القالب، وعنوان الكتاب واسم الكاتب
+       وعنوان الصفحة كلٌّ بلونه وحجمه المستقلين إن اختارهما (1.17) */
     var writerCSS = book.writer
       ? '\np.first::first-letter{font-size:inherit;color:inherit;font-weight:inherit}' +
         '\n.writer-chapter h2.ch{color:inherit}' +
         '\n.writer-chapter .verse{color:inherit}' +
-        '\n.writer-chapter .end{color:inherit}'
+        '\n.writer-chapter .end{color:inherit}' +
+        '\n.cover h1.wtitle{color:var(--wtc);font-size:var(--wts)}' +
+        '\n.cover .author.wauthor{color:var(--wac);font-size:var(--was)}' +
+        '\n.writer-chapter h2.ch.ptitle{color:var(--ptc);font-size:var(--pts)}' +
+        '\n.toc a.toc-ptitle{color:var(--ptc);font-size:var(--pts)}'
       : '';
     return '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(book.title) + '</title><style>' + bookCSS(theme) + writerCSS + '</style></head><body>' +
       '<div class="cover"><div class="frame">' +
       '<div class="kicker">' + esc(book.kicker) + '</div>' +
-      '<h1>' + esc(book.title) + '</h1>' +
+      '<h1' + (book.titleStyle ? ' class="wtitle"' + titleVars(book.titleStyle, '--wtc', '--wts') : '') + '>' + esc(book.title) + '</h1>' +
       '<div class="orn">✦ ❁ ✦</div>' +
-      (book.author ? '<div class="author">' + esc(book.author) + '</div><div class="orn">✦ ❁ ✦</div>' : '') +
+      (book.author ? '<div class="author' + (book.authorStyle ? ' wauthor' : '') + '"' +
+        titleVars(book.authorStyle, '--wac', '--was') + '>' + esc(book.author) + '</div><div class="orn">✦ ❁ ✦</div>' : '') +
       '<div class="note">' + esc(book.note) + '</div>' +
       '</div></div>' +
       '<div class="toc"><h2>الفهرس<span class="orn">✦ ✦ ✦</span></h2><ol>' + toc + '</ol></div>' +
@@ -281,7 +311,7 @@
   function bookToText(book) {
     var out = [book.title, book.author, ''];
     book.chapters.forEach(function (c) {
-      out.push('## ' + c.title, '');
+      if (c.title) out.push('## ' + c.title, '');
       c.blocks.forEach(function (b) {
         if (b.type === 'image') out.push('[[صورة:' + b.id + ']]');
         else if (b.type === 'verse') b.lines.forEach(function (p) { out.push(p.join(' ❁ ')); });

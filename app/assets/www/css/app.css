@@ -175,3 +175,15 @@ input[type=range]{width:calc(100% - 32px);margin:6px 16px;accent-color:var(--acc
 #wrImages .card{margin:10px 16px}
 .wr-draft-del{margin-top:8px}
 button:disabled{opacity:.45}
+
+/* 1.17: كتاب الكاتب ككتاب حقيقي — صفحات تُقلَّب بتمرير الإصبع
+   يمينًا/يسارًا بسلاسة قارئ المستورد، ورقم الصفحة تحتها بهدوء */
+#view-reader.paged{height:100vh;overflow:hidden;padding-bottom:0}
+#bookBody.paged{position:relative;height:calc(100vh - var(--rbarh,56px));padding:0!important;overflow:hidden;touch-action:pan-y}
+#view-reader.paged.immersive #bookBody.paged{height:100vh}
+#bookBody.paged .wpage{position:absolute;inset:0;overflow-y:auto;padding:1.2rem 1.1rem 1rem;display:flex;flex-direction:column;visibility:hidden;will-change:transform;box-shadow:0 0 24px rgba(60,40,10,.18)}
+#bookBody.paged .wpage.cur{visibility:visible;z-index:2}
+#bookBody.paged .wpage.neighbor{visibility:visible;z-index:1}
+#bookBody.paged .wpage>section{flex:1}
+#bookBody.paged .cover{min-height:calc(100% - 2rem)}
+#bookBody.paged .wpage-num{margin-top:auto;padding-top:1.2rem;text-align:center;opacity:.55;font-size:.95em;-webkit-user-select:none;user-select:none}

@@ -1098,10 +1098,16 @@
     if (settings.readTheme === 'night' || settings.colorMode === 'bw')
       return css + '#bookBody section.writer-chapter{background:transparent !important;' +
         'color:inherit !important}';
+    /* عنوان الكتاب واسم الكاتب وعنوان الصفحة كلٌّ بلونه وحجمه
+       المستقلين كما اختارها الكاتب (1.17)، في الغلاف والفهرس والصفحات */
     return css +
       '#bookBody section.writer-chapter h2{color:inherit !important}' +
       '#bookBody section.writer-chapter .verse{color:inherit !important}' +
-      '#bookBody section.writer-chapter .end{color:inherit !important}';
+      '#bookBody section.writer-chapter .end{color:inherit !important}' +
+      '#bookBody .cover h1.wtitle{color:var(--wtc) !important;font-size:var(--wts) !important}' +
+      '#bookBody .cover .author.wauthor{color:var(--wac) !important;font-size:var(--was) !important}' +
+      '#bookBody section.writer-chapter h2.ch.ptitle{color:var(--ptc) !important;font-size:var(--pts) !important}' +
+      '#bookBody .toc a.toc-ptitle{color:var(--ptc) !important;font-size:var(--pts) !important}';
   }
   function refreshReaderStyle() {
     var st = $('bookBody').querySelector('style');
@@ -1187,6 +1193,181 @@
     var active = !!(sel && !sel.isCollapsed && String(sel).trim());
     $('view-reader').classList.toggle('selecting', active);
   });
+  /* ---------- كتاب الكاتب ككتاب حقيقي (1.17) ----------
+     صفحاته تُقرأ صفحةً صفحة بتمرير الإصبع يمينًا/يسارًا بنفس سلاسة
+     قارئ الكتاب المستورد: الصفحة تتبع الإصبع والمجاورة تنزلق معها
+     وإكمال ناعم ولفّ بعد الأخيرة للأولى، لا تمرير عمودي طويل.
+     كل صفحة كتبها صفحة كتاب واحدة، ورقمها تحتها بهدوء. */
+  var paged = null; // {pages:[el], idx, animating, neighbor}
+  function isWriterBook() {
+    return !!(cur && cur.html && (cur.html.indexOf('writer-chapter') >= 0 ||
+      cur.html.indexOf('من تأليف الكاتب') >= 0));
+  }
+  function setupPagedReader() {
+    paged = null;
+    $('bookBody').classList.remove('paged');
+    $('view-reader').classList.remove('paged');
+    if (!isWriterBook()) return;
+    var body = $('bookBody');
+    /* كتبه المنضّدة قبل 1.17 فيها عنوان تلقائي «الصفحة ١» فوق
+       المحتوى وفي الفهرس: يُحذف عند الفتح بلا إعادة تنضيد */
+    body.querySelectorAll('section.writer-chapter > h2.ch').forEach(function (h) {
+      if (/^الصفحة\s*[٠-٩0-9]+$/.test(h.textContent.replace(/✦/g, '').trim())) h.remove();
+    });
+    body.querySelectorAll('.toc li').forEach(function (li) {
+      if (/^الصفحة\s*[٠-٩0-9]+$/.test(li.textContent.trim())) li.remove();
+    });
+    var children = Array.prototype.slice.call(body.children)
+      .filter(function (el) { return el.tagName !== 'STYLE'; });
+    if (!children.length) return;
+    var chapterNo = 0;
+    var pages = children.map(function (child, i) {
+      var page = document.createElement('div');
+      page.className = 'wpage';
+      page.dataset.idx = i;
+      body.insertBefore(page, child);
+      page.appendChild(child);
+      if (child.classList && child.classList.contains('writer-chapter')) {
+        chapterNo++;
+        if (child.style.backgroundColor) page.style.background = child.style.backgroundColor;
+        var num = document.createElement('div');
+        num.className = 'wpage-num';
+        num.textContent = E.toArabicDigits(chapterNo);
+        page.appendChild(num);
+      }
+      return page;
+    });
+    body.classList.add('paged');
+    $('view-reader').classList.add('paged');
+    paged = { pages: pages, idx: 0, animating: false, neighbor: null };
+    layoutPaged();
+  }
+  function layoutPaged() {
+    if (!paged) return;
+    paged.pages.forEach(function (p, i) {
+      p.classList.toggle('cur', i === paged.idx);
+      p.classList.remove('neighbor');
+      p.style.transition = 'none';
+      p.style.transform = i === paged.idx ? '' : 'translateX(' + (i < paged.idx ? -100 : 100) + '%)';
+      p.style.visibility = i === paged.idx ? 'visible' : 'hidden';
+    });
+    paged.neighbor = null;
+  }
+  function pagedWrap(i) {
+    var n = paged.pages.length;
+    return ((i % n) + n) % n;
+  }
+  function gotoPaged(i) {
+    if (!paged) return;
+    paged.idx = pagedWrap(i);
+    layoutPaged();
+    saveProgress();
+  }
+  function pagedIndexOf(el) {
+    var p = el && el.closest ? el.closest('.wpage') : null;
+    return p ? +p.dataset.idx : -1;
+  }
+  function showPagedNeighbor(dir) {
+    if (!paged || paged.pages.length < 2) return null;
+    var idx = pagedWrap(paged.idx + dir);
+    if (paged.neighbor && paged.neighbor.idx === idx) return paged.neighbor;
+    var el = paged.pages[idx];
+    el.classList.add('neighbor');
+    el.style.transition = 'none';
+    el.style.visibility = 'visible';
+    paged.neighbor = { dir: dir, idx: idx, el: el };
+    return paged.neighbor;
+  }
+  function dragPaged(dx, dir) {
+    var W = $('bookBody').clientWidth || window.innerWidth || 400;
+    var curEl = paged.pages[paged.idx];
+    curEl.style.transition = 'none';
+    curEl.style.transform = 'translateX(' + dx + 'px)';
+    if (paged.neighbor) {
+      paged.neighbor.el.style.transition = 'none';
+      paged.neighbor.el.style.transform = 'translateX(' + (dx - dir * W) + 'px)';
+    }
+  }
+  function settlePaged(dir, commit) {
+    if (!paged) return;
+    var W = $('bookBody').clientWidth || window.innerWidth || 400;
+    var curEl = paged.pages[paged.idx];
+    var nEl = paged.neighbor ? paged.neighbor.el : null;
+    var ease = 'transform .26s cubic-bezier(.22,.61,.36,1)';
+    paged.animating = true;
+    curEl.style.transition = ease;
+    if (nEl) nEl.style.transition = ease;
+    void curEl.offsetWidth;
+    curEl.style.transform = 'translateX(' + (commit ? dir * W : 0) + 'px)';
+    if (nEl) nEl.style.transform = 'translateX(' + (commit ? 0 : -dir * W) + 'px)';
+    var done = false;
+    var finish = function () {
+      if (done) return; done = true;
+      paged.animating = false;
+      if (commit && paged.neighbor) paged.idx = paged.neighbor.idx;
+      layoutPaged();
+      if (commit) saveProgress();
+    };
+    curEl.addEventListener('transitionend', function h() {
+      curEl.removeEventListener('transitionend', h); finish();
+    });
+    setTimeout(finish, 320);
+  }
+  var pagedSwipe = null;
+  $('bookBody').addEventListener('touchstart', function (ev) {
+    pagedSwipe = (paged && currentView === 'reader' && !editing &&
+      ev.touches && ev.touches.length === 1 && !paged.animating)
+      ? { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX,
+          y: ev.touches[0].clientY, dragging: false, dir: 0, dx: 0,
+          pts: [{ x: ev.touches[0].clientX, t: ev.timeStamp || Date.now() }] }
+      : null;
+  }, { passive: true });
+  $('bookBody').addEventListener('touchmove', function (ev) {
+    if (!pagedSwipe || !paged || ev.touches.length !== 1) return;
+    var now = ev.timeStamp || Date.now();
+    var dx = ev.touches[0].clientX - pagedSwipe.x;
+    var dy = ev.touches[0].clientY - pagedSwipe.y;
+    pagedSwipe.pts.push({ x: ev.touches[0].clientX, t: now });
+    if (pagedSwipe.pts.length > 8) pagedSwipe.pts.shift();
+    if (!pagedSwipe.dragging && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy))
+      pagedSwipe.dragging = true;
+    if (pagedSwipe.dragging) {
+      if (ev.cancelable) ev.preventDefault();
+      var dir = dx > 0 ? 1 : -1; /* يمينًا التالية ويسارًا السابقة كالمستورد */
+      if (dir !== pagedSwipe.dir) { pagedSwipe.dir = dir; showPagedNeighbor(dir); }
+      pagedSwipe.dx = dx;
+      dragPaged(dx, dir);
+    }
+  }, { passive: false });
+  function endPagedSwipe(ev) {
+    if (!pagedSwipe || !paged) { pagedSwipe = null; return; }
+    var sw = pagedSwipe; pagedSwipe = null;
+    var t = ev.changedTouches && ev.changedTouches[0];
+    var dx = t ? t.clientX - sw.x : sw.dx;
+    var dy = t ? t.clientY - sw.y : 0;
+    if (!sw.dragging) return;
+    suppressClickUntil = Date.now() + 500;
+    var dir = dx > 0 ? 1 : -1;
+    var pts = sw.pts, vx = 0;
+    if (pts.length > 1) {
+      var a = pts[0], b = pts[pts.length - 1];
+      if (b.t > a.t) vx = (b.x - a.x) / (b.t - a.t);
+    }
+    var W = $('bookBody').clientWidth || window.innerWidth || 400;
+    var commit = Math.abs(dx) > Math.abs(dy) &&
+      (Math.abs(dx) >= Math.max(60, W * 0.18) ||
+       (Math.abs(dx) >= 28 && Math.abs(vx) >= 0.45 && (vx > 0) === (dx > 0)));
+    if (dir !== sw.dir) showPagedNeighbor(dir);
+    dragPaged(dx, dir);
+    settlePaged(dir, commit);
+  }
+  $('bookBody').addEventListener('touchend', endPagedSwipe);
+  $('bookBody').addEventListener('touchcancel', function () {
+    if (pagedSwipe && pagedSwipe.dragging && paged)
+      settlePaged(pagedSwipe.dir || 1, false);
+    pagedSwipe = null;
+  });
+
   function openBook(id) {
     var meta = allBooks().filter(function (b) { return b.id === id; })[0];
     if (!meta) return;
@@ -1203,17 +1384,19 @@
       $('rTitle').textContent = meta.title;
       show('reader');
       applyFontSize(settings.font, false);
-      if (pendingJump && pendingJump.bookId === id) {
-        var pj = pendingJump; pendingJump = null;
-        setTimeout(function () {
-          window.scrollTo(0, pj.ratio * (document.body.scrollHeight - innerHeight));
-        }, 80);
-      }
+      setupPagedReader(); /* كتاب الكاتب صفحات تُقلَّب، وغيره تمريره المعتاد */
       measureRbar();
       bindReaderLinks();
       var p = progress[id];
-      if (p && p.ratio > 0.01) {
-        setTimeout(function () {
+      if (pendingJump && pendingJump.bookId === id) {
+        var pj = pendingJump; pendingJump = null;
+        if (paged) gotoPaged(Math.round((pj.ratio || 0) * (paged.pages.length - 1)));
+        else setTimeout(function () {
+          window.scrollTo(0, pj.ratio * (document.body.scrollHeight - innerHeight));
+        }, 80);
+      } else if (p && p.ratio > 0.01) {
+        if (paged) gotoPaged(Math.round(p.ratio * (paged.pages.length - 1)));
+        else setTimeout(function () {
           window.scrollTo(0, p.ratio * (document.body.scrollHeight - innerHeight));
         }, 60);
       }
@@ -1231,12 +1414,18 @@
       a.onclick = function (ev) {
         ev.preventDefault();
         var target = document.getElementById(a.getAttribute('href').slice(1));
-        if (target) target.scrollIntoView();
+        if (!target) return;
+        if (paged) { var i = pagedIndexOf(target); if (i >= 0) gotoPaged(i); }
+        else target.scrollIntoView();
       };
     });
   }
   function closeReader() {
-    saveProgress(); stopTts(); show('home'); renderLibrary($('libSearch').value.trim());
+    saveProgress(); stopTts();
+    paged = null;
+    $('bookBody').classList.remove('paged');
+    $('view-reader').classList.remove('paged');
+    show('home'); renderLibrary($('libSearch').value.trim());
   }
   $('rBack').onclick = closeReader;
   window.addEventListener('resize', measureRbar);
@@ -1284,6 +1473,15 @@
   });
   function saveProgress() {
     if (!cur || currentView !== 'reader') return;
+    if (paged) {
+      var sec = paged.pages[paged.idx].querySelector('section.writer-chapter');
+      progress[cur.id] = {
+        ratio: paged.pages.length > 1 ? paged.idx / (paged.pages.length - 1) : 0,
+        chapter: sec ? sec.id : '', page: paged.idx, ts: Date.now()
+      };
+      store.set('progress', progress);
+      return;
+    }
     var max = document.body.scrollHeight - innerHeight;
     var ratio = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
     var chapter = '';
@@ -1301,11 +1499,18 @@
 
   /* فهرس القارئ والعلامات */
   $('rToc').onclick = function () {
-    var heads = $('bookBody').querySelectorAll('h2[id]');
     var html = '<h3>فهرس الكتاب</h3>';
-    heads.forEach(function (h) {
-      html += '<div class="item" data-id="' + h.id + '">' + E.esc(h.textContent.replace(/✦/g, '').trim()) + '</div>';
-    });
+    if (paged) {
+      /* فهرس كتاب الكاتب بعناوين صفحاته التي كتبها فقط */
+      $('bookBody').querySelectorAll('.toc a[href^="#"]').forEach(function (a) {
+        html += '<div class="item" data-id="' + a.getAttribute('href').slice(1) + '">' +
+          E.esc(a.textContent.trim()) + '</div>';
+      });
+    } else {
+      $('bookBody').querySelectorAll('h2[id]').forEach(function (h) {
+        html += '<div class="item" data-id="' + h.id + '">' + E.esc(h.textContent.replace(/✦/g, '').trim()) + '</div>';
+      });
+    }
     var mine = bookmarks.filter(function (b) { return b.bookId === cur.id; });
     if (mine.length) {
       html += '<h3 style="margin-top:16px">علاماتي</h3>';
@@ -1315,34 +1520,51 @@
     }
     openSheet(html, function (sheet) {
       sheet.querySelectorAll('[data-id]').forEach(function (it) {
-        it.onclick = function () { closeSheet(); document.getElementById(it.dataset.id).scrollIntoView(); };
+        it.onclick = function () {
+          closeSheet();
+          var target = document.getElementById(it.dataset.id);
+          if (!target) return;
+          if (paged) { var i = pagedIndexOf(target); if (i >= 0) gotoPaged(i); }
+          else target.scrollIntoView();
+        };
       });
       sheet.querySelectorAll('[data-mark]').forEach(function (it) {
         it.onclick = function () {
           closeSheet();
           var b = mine[+it.dataset.mark];
-          window.scrollTo(0, b.ratio * (document.body.scrollHeight - innerHeight));
+          if (paged) gotoPaged(Math.round((b.ratio || 0) * (paged.pages.length - 1)));
+          else window.scrollTo(0, b.ratio * (document.body.scrollHeight - innerHeight));
         };
       });
     });
   };
   $('rMark').onclick = function () {
     if (!cur) return;
-    var label = cur.title, chapter = '';
-    $('bookBody').querySelectorAll('h2[id]').forEach(function (h) {
-      if (h.getBoundingClientRect().top < innerHeight * 0.5) {
-        chapter = h.id; label = h.textContent.replace(/✦/g, '').trim();
-      }
-    });
-    var max = document.body.scrollHeight - innerHeight;
-    var ratio = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
+    var label = cur.title, chapter = '', ratio;
+    if (paged) {
+      var sec = paged.pages[paged.idx].querySelector('section.writer-chapter');
+      var h = sec && sec.querySelector('h2.ch');
+      chapter = sec ? sec.id : '';
+      label = h ? h.textContent.replace(/✦/g, '').trim()
+        : 'صفحة ' + E.toArabicDigits(paged.idx + 1);
+      ratio = paged.pages.length > 1 ? paged.idx / (paged.pages.length - 1) : 0;
+    } else {
+      $('bookBody').querySelectorAll('h2[id]').forEach(function (hh) {
+        if (hh.getBoundingClientRect().top < innerHeight * 0.5) {
+          chapter = hh.id; label = hh.textContent.replace(/✦/g, '').trim();
+        }
+      });
+      var max = document.body.scrollHeight - innerHeight;
+      ratio = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
+    }
     openBookmarks(cur, {
       addLabel: '🔖 علامة عند موضعي الحالي (' + label + ')',
       make: function () {
         return { bookId: cur.id, chapter: chapter, label: label, ratio: ratio };
       },
       jump: function (b) {
-        window.scrollTo(0, b.ratio * (document.body.scrollHeight - innerHeight));
+        if (paged) gotoPaged(Math.round((b.ratio || 0) * (paged.pages.length - 1)));
+        else window.scrollTo(0, b.ratio * (document.body.scrollHeight - innerHeight));
       }
     });
   };
@@ -1407,6 +1629,7 @@
           if (count) setTimeout(function () {
             closeSheet();
             var m = $('bookBody').querySelector('mark');
+            if (m && paged) { var i = pagedIndexOf(m); if (i >= 0) gotoPaged(i); }
             if (m) m.scrollIntoView({ block: 'center' });
           }, 700);
         };
@@ -1471,6 +1694,12 @@
     clearMarks();
     var clone = $('bookBody').cloneNode(true);
     clone.querySelectorAll('style').forEach(function (s) { s.remove(); });
+    /* أغلفة صفحات كتاب الكاتب وأرقامها عرض قراءة فقط، لا تُحفظ في النسخة */
+    clone.querySelectorAll('.wpage-num').forEach(function (s) { s.remove(); });
+    clone.querySelectorAll('.wpage').forEach(function (p) {
+      while (p.firstChild) p.parentNode.insertBefore(p.firstChild, p);
+      p.remove();
+    });
     var doc = new DOMParser().parseFromString(cur.html, 'text/html');
     var style = doc.querySelector('style');
     overrides[cur.id] = '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
@@ -1786,6 +2015,7 @@
     convertPdfToTypeset: convertPdfToTypeset,
     correctOcrText: correctOcrText, parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates,
     updateMkCount: updateMkCount, setMkText: setMkText,
-    layoutPdfImg: layoutPdfImg, getPdfCur: function () { return pdfCur; }
+    layoutPdfImg: layoutPdfImg, getPdfCur: function () { return pdfCur; },
+    getPaged: function () { return paged; }, gotoPaged: gotoPaged
   };
 })();
