@@ -97,8 +97,9 @@ const click = (w, el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: t
      !reader.classList.contains('immersive'),
      'نقرة الفقرة: مربع عليها وحدها وورقة تصحيحها والشريط باقٍ');
   d.getElementById('fixSave').click();
-  ok(!d.getElementById('sheet').classList.contains('on') && boxes().length === 1,
-     'بعد حفظ التصحيح المربع على فقرته وحدها');
+  ok(!d.getElementById('sheet').classList.contains('on') && boxes().length === 0 &&
+     !body.classList.contains('editing'),
+     'بعد حفظ التصحيح أُغلق الوضع وزال المربع (1.25)');
 
   // التقليب: لا مربع على الصفحة الأخرى
   await swipe(w, body, -140);
@@ -108,7 +109,7 @@ const click = (w, el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: t
   ok(paged().idx === 3 && boxes().length === 0,
      'العودة لصفحة الفقرة بلا مربع منتقل');
 
-  // نقرة فراغ بعد التصحيح (الوضع ما زال مفتوحًا) تخفي وتعيد
+  // نقرة فراغ بعد التصحيح تخفي وتعيد
   await sleep(600);
   click(w, body.querySelectorAll('.wpage')[3]);
   ok(reader.classList.contains('immersive'), 'نقرة الفراغ بعد التصحيح تخفي الشريط');
@@ -116,11 +117,11 @@ const click = (w, el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: t
   ok(!reader.classList.contains('immersive'), 'ونقرة ثانية تعيده');
 
   // إغلاق وضع التصحيح يزيل المربع من كل الصفحات
+  d.getElementById('rEdit').click();
   click(w, para);
   ok(boxes().length === 1, 'المربع عاد على الفقرة المنقورة');
   if (d.getElementById('sheet').classList.contains('on'))
     d.getElementById('fixSave').click();
-  d.getElementById('rEdit').click();
   ok(!body.classList.contains('editing') && boxes().length === 0,
      'إغلاق وضع التصحيح أزال المربع من كل الصفحات');
 

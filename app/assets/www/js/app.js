@@ -1913,14 +1913,22 @@
       e.classList.remove('edit-target');
     });
   }
-  $('rEdit').onclick = function () {
-    editing = !editing;
-    $('bookBody').classList.toggle('editing', editing);
-    this.classList.toggle('on', editing);
-    /* إغلاق التصحيح يعيد الصفحة لوضعها فورًا: لا سحب معلّق ولا تجميد،
+  /* 1.25: إغلاق وضع التصحيح كليًا — كان الحفظ يبقيه مفعّلًا
+     فكل نقرة على أي موضع كتابة تخرج ورقة «تصحيح الفقرة» */
+  function exitEditMode() {
+    editing = false;
+    $('bookBody').classList.remove('editing');
+    $('rEdit').classList.remove('on');
+    /* يعيد الصفحة لوضعها فورًا: لا سحب معلّق ولا تجميد،
        ويزيل مربع التصحيح من كل الصفحات */
-    if (!editing) { clearEditTarget(); pagedSwipe = null; if (paged) layoutPaged(); }
-    toast(editing ? 'وضع التصحيح: انقر أي فقرة لتعديلها، والتمرير يقلّب الصفحات' : 'أُغلق وضع التصحيح');
+    clearEditTarget(); pagedSwipe = null; if (paged) layoutPaged();
+  }
+  $('rEdit').onclick = function () {
+    if (editing) { exitEditMode(); toast('أُغلق وضع التصحيح'); return; }
+    editing = true;
+    $('bookBody').classList.add('editing');
+    this.classList.add('on');
+    toast('وضع التصحيح: انقر أي فقرة لتعديلها، والتمرير يقلّب الصفحات');
   };
   $('bookBody').addEventListener('click', function (ev) {
     if (!editing) return;
@@ -1942,7 +1950,11 @@
           el.innerHTML = (num ? '<span class="num">' + E.esc(num.textContent) + '</span> ' : '') +
             E.esc(txt.replace(/^﴿[٠-٩]+﴾\s*/, ''));
           persistOverride();
-          closeSheet(); toast('حُفظ التصحيح في نسختك من الكتاب');
+          closeSheet();
+          /* الحفظ ينهي التصحيح: لا ورقة تخرج من نقرة عادية بعده،
+             ولتصحيح آخر يُفتح الوضع من جديد بزر «تصحيح» */
+          exitEditMode();
+          toast('حُفظ التصحيح في نسختك من الكتاب وأُغلق وضع التصحيح');
         };
         sheet.querySelector('#fixShare').onclick = function () {
           persistOverride();

@@ -95,18 +95,14 @@ const swipe = async (w, stage, dx) => {
      d.getElementById('fixText') &&
      d.getElementById('fixText').value.includes('تحسين الكتابة'),
      'نقرة الفقرة أثناء التصحيح فتحت ورقة تصحيحها');
-  // حفظ التصحيح يغلق الورقة ويبقى الوضع مفتوحًا والتقليب يعمل
+  // حفظ التصحيح يغلق الورقة والوضع (1.25) والتقليب يعمل
   d.getElementById('fixText').value = 'تحسين الكتابة في هذا الكتاب';
   d.getElementById('fixSave').click();
   ok(!d.getElementById('sheet').classList.contains('on') &&
-     body.classList.contains('editing'),
-     'حُفظ التصحيح وأُغلقت الورقة ووضع التصحيح باقٍ');
+     !body.classList.contains('editing'),
+     'حُفظ التصحيح وأُغلقت الورقة ووضع التصحيح');
   await swipe(w, body, -140);
   ok(paged().idx === 2, 'بعد حفظ التصحيح التمريرة تقلّب فورًا بلا تجميد');
-
-  // الخروج من التصحيح والتقليب فورًا
-  d.getElementById('rEdit').click();
-  ok(!body.classList.contains('editing'), 'أُغلق وضع التصحيح');
   await swipe(w, body, 140);
   ok(paged().idx === 3, 'بعد إغلاق التصحيح التقليب يعمل فورًا');
 
