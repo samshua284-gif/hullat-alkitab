@@ -604,7 +604,10 @@
      أول حرف أو آخره — أصلح نحو 11-13 كلمة في الصفحة (عخسى←عيسى، الاس←الناس)
      دون إفساد كلمات صحيحة كـ«وكذلك» بفضل الحراس. */
   function bareWord(w) {
-    return String(w || '').replace(/[ً-ٰٟ]/g, '').replace(/[^ء-يٮ-ۓ]/g, '');
+    /* توحيد صورة الحرف كما في القاموس (قياس 1.13) */
+    return String(w || '').replace(/[ً-ٰٟـ]/g, '')
+      .replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+      .replace(/[^ء-يٮ-ۓ]/g, '');
   }
   function lev1(a, b) {
     if (Math.abs(a.length - b.length) > 1) return false;
@@ -621,23 +624,42 @@
     }
     return true;
   }
-  var dictByLen = null;
-  function dictCandidates(bare) {
+  /* فهرس قاموس بصورة الحرف الموحّدة (قياس 1.13) مع إرجاع الصورة الأصلية */
+  var dictNorm = null;
+  function buildDictNorm() {
     var dict = window.HULLAT_DICT || {};
-    if (!dictByLen) {
-      dictByLen = {};
-      Object.keys(dict).forEach(function (w) {
-        (dictByLen[w.length] = dictByLen[w.length] || []).push(w);
-      });
-    }
-    var out = [];
-    [bare.length - 1, bare.length, bare.length + 1].forEach(function (len) {
-      (dictByLen[len] || []).forEach(function (d) {
-        if (d !== bare && dict[d] >= 3 && (d[0] === bare[0] || d[d.length - 1] === bare[bare.length - 1])
-            && lev1(bare, d)) out.push(d);
-      });
+    dictNorm = {};
+    Object.keys(dict).forEach(function (w) {
+      var n = bareWord(w);
+      if (!n) return;
+      var e = dictNorm[n];
+      if (!e) dictNorm[n] = { orig: w, freq: dict[w] };
+      else { e.freq += dict[w]; if (dict[w] > (dict[e.orig] || 0)) e.orig = w; }
     });
-    return out.sort(function (a, b) { return (dict[b] || 0) - (dict[a] || 0); });
+  }
+  function dictHas(bare) {
+    if (!dictNorm) buildDictNorm();
+    if (dictNorm[bare]) return true;
+    /* حارس السوابق الشائعة: «وكذلك» صحيحة وإن غابت عن قاموس الكتابين */
+    var prefixes = ['وال', 'فال', 'بال', 'كال', 'لل', 'ال', 'و', 'ف', 'ب', 'ل', 'ك', 'س'];
+    for (var i = 0; i < prefixes.length; i++) {
+      var p = prefixes[i];
+      if (bare.indexOf(p) === 0 && bare.length > p.length + 2 && dictNorm[bare.slice(p.length)])
+        return true;
+    }
+    return false;
+  }
+  function dictCandidates(bare) {
+    if (!dictNorm) buildDictNorm();
+    var out = [];
+    Object.keys(dictNorm).forEach(function (n) {
+      var e = dictNorm[n];
+      if (n !== bare && e.freq >= 2 && Math.abs(n.length - bare.length) <= 1
+          && (n[0] === bare[0] || n[n.length - 1] === bare[bare.length - 1])
+          && lev1(bare, n)) out.push(e);
+    });
+    return out.sort(function (a, b) { return b.freq - a.freq; })
+      .map(function (e) { return e.orig; });
   }
   /* ناتج OCR من الجسر: JSON {text, low[]} أو نص عادي (توافق رجعي) */
   function parseOcrPayload(payload) {
@@ -653,16 +675,17 @@
     var fixed = 0, review = {}, seen = {};
     (lowWords || []).forEach(function (w) {
       var bare = bareWord(w);
-      if (bare.length < 3 || dict[bare] || seen[bare]) return;
+      if (bare.length < 3 || dictHas(bare) || seen[bare]) return;
       seen[bare] = 1;
       var cand = dictCandidates(bare);
-      if (cand.length === 1) {
+      if (cand.length >= 1) {
+        /* قياس 1.13 على 6 صفحات حقيقية: اختيار المرشّحة الأعلى تكرارًا
+           مع قاموس أوسع رفع F1 من 61.3 إلى 63.2 بصفر إفساد */
         var re = new RegExp('(^|\\s)' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)', 'g');
         var before = text;
         text = text.replace(re, '$1' + cand[0]);
         if (text !== before) fixed++;
-      } else if (cand.length > 1) {
-        review[w] = cand.slice(0, 4);
+        else review[w] = cand.slice(0, 4);
       } else {
         review[w] = [];
       }

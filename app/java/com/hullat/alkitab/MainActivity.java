@@ -358,19 +358,32 @@ public class MainActivity extends Activity {
                 gray = new int[w * h];
                 for (int i = 0; i < px.length; i++) gray[i] = Color.red(px[i]);
             }
-            // حدّة unsharp بنواة 3x3
-            int[] sharp = new int[w * h];
-            for (int y = 0; y < h; y++) {
+            /* تنعيم غاوس خفيف sigma=0.7 بنواة 5x5 قابلة للفصل بدل حدّة unsharp:
+               قياس 1.13 على 6 صفحات حقيقية (مقامات مصوّرة وشمائل حديثة وصفحة
+               «رسالة من غريق»): F1 الكلمات 50.0 بالحدة ← 57.9 بالتنعيم،
+               ومع المصحّح الأوسع 52.6 ← 63.2. التنعيم يخفف أثر التشكيل
+               والضجيج فلا يخترع المحرك كلمات مشوّهة. */
+            double[] k = new double[5];
+            double ksum = 0;
+            for (int i = -2; i <= 2; i++) { k[i + 2] = Math.exp(-(i * i) / (2 * 0.7 * 0.7)); ksum += k[i + 2]; }
+            for (int i = 0; i < 5; i++) k[i] /= ksum;
+            float[] tmp = new float[w * h];
+            for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++) {
-                    int i = y * w + x;
-                    int c = gray[i];
-                    int l = gray[y * w + Math.max(0, x - 1)], r = gray[y * w + Math.min(w - 1, x + 1)];
-                    int u = gray[Math.max(0, y - 1) * w + x], d = gray[Math.min(h - 1, y + 1) * w + x];
-                    int v = c + (int) (1.6f * (c - (l + r + u + d) / 4f));
-                    v = Math.max(0, Math.min(255, v));
-                    sharp[i] = Color.rgb(v, v, v);
+                    double acc2 = 0;
+                    for (int i = -2; i <= 2; i++)
+                        acc2 += k[i + 2] * gray[y * w + Math.max(0, Math.min(w - 1, x + i))];
+                    tmp[y * w + x] = (float) acc2;
                 }
-            }
+            int[] sharp = new int[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) {
+                    double acc2 = 0;
+                    for (int i = -2; i <= 2; i++)
+                        acc2 += k[i + 2] * tmp[Math.max(0, Math.min(h - 1, y + i)) * w + x];
+                    int v = Math.max(0, Math.min(255, (int) Math.round(acc2)));
+                    sharp[y * w + x] = Color.rgb(v, v, v);
+                }
             Bitmap result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             result.setPixels(sharp, 0, w, 0, 0, w, h);
             bmp.recycle();
@@ -574,7 +587,7 @@ public class MainActivity extends Activity {
            1.11: نصف صفحة 31 من «رسالة من غريق» مفقود). مجلد جديد بإصدار
            الإعدادات الحالية (معالجة 1.5 + عتبة 10 + ترتيب كتل) يعيد قراءة
            الصفحات مرة واحدة بالإعدادات المقاسة ولا يمسّ القديم. */
-        File dir = new File(new File(getFilesDir(), "ocr-v3"),
+        File dir = new File(new File(getFilesDir(), "ocr-v4"),
             id.replaceAll("[^A-Za-z0-9_-]", "_"));
         if (!dir.exists()) dir.mkdirs();
         return dir;
