@@ -183,7 +183,11 @@
       '.toc ol{list-style:none;padding:0;line-height:2.0;font-size:1.05rem}',
       '.toc a{color:' + t.ink + ';text-decoration:none}',
       'mark{background:#ffe9a8;color:#3d2a17;border-radius:3px;padding:0 2px}',
-      'a.extlink{color:' + t.accent + ';text-decoration:underline;text-underline-offset:3px;font-weight:bold}'
+      'a.extlink{color:' + t.accent + ';text-decoration:underline;text-underline-offset:3px;font-weight:bold}',
+      /* شاشة فقط: غلاف مستقل بارتفاع الشاشة وفهرس مستقل بعده (الطباعة لا تتأثر) */
+      '@media screen{.cover{min-height:calc(100vh - 5.5rem);display:flex;flex-direction:column;justify-content:center;padding:1rem 0 2rem}' +
+      '.toc{margin-top:2.5rem;padding-top:2rem;border-top:1px solid ' + t.gold + '}' +
+      'img{max-width:100%}}'
     ].join('\n');
   }
 

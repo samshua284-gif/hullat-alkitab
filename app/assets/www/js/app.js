@@ -109,7 +109,7 @@
       return !filter || (b.title + ' ' + b.author).indexOf(filter) >= 0;
     }).forEach(function (b) {
       var d = document.createElement('div'); d.className = 'book';
-      d.innerHTML = '<div class="cover ' + b.cls + '">' + b.cover + '</div>' +
+      d.innerHTML = '<div class="bookcover ' + b.cls + '">' + b.cover + '</div>' +
         '<div class="bt">' + E.esc(b.title) + '</div><div class="ba">' + E.esc(b.author) + '</div>';
       d.onclick = function () { openBook(b.id); };
       d.oncontextmenu = function (ev) { ev.preventDefault(); bookMenu(b); return false; };
@@ -176,11 +176,17 @@
     return css
       .replace(/@page[^{]*\{[^}]*(\{[^}]*\})?[^}]*\}/g, '')
       .replace(/(^|})\s*body\s*\{/g, '$1#bookBody{')
-      .replace(/(^|})\s*(h2[^{,]*|p[^{,]*|\.cover|\.frame|\.kicker|\.author|\.orn|\.note|\.verse[^{,]*|\.end|\.toc[^{,]*|\.num|\.isnad|mark)\s*\{/g,
+      .replace(/(^|})\s*(h1[^{,]*|h2[^{,]*|p[^{,]*|ul[^{,]*|ol[^{,]*|li[^{,]*|a[^{,]*|figure[^{,]*|figcaption[^{,]*|img[^{,]*|\.cover[^{,]*|\.frame|\.kicker|\.author|\.orn|\.note|\.verse[^{,]*|\.end|\.toc[^{,]*|\.num|\.isnad|mark)\s*\{/g,
         function (m, pre, sel) { return pre + '#bookBody ' + sel.trim() + '{'; });
   }
   function themeOverride() {
     var t = E.THEMES[settings.theme] || E.THEMES.desert;
+    if (settings.colorMode === 'bw') {
+      /* أبيض وأسود يتغلب على ألوان الكتاب والسمة؛ مع الليلي ينعكس أسود/أبيض */
+      t = settings.theme === 'night'
+        ? { page: '#000000', ink: '#ffffff', accent: '#ffffff', gold: '#ffffff', verse: '#ffffff', muted: '#dddddd', frame: '#ffffff' }
+        : { page: '#ffffff', ink: '#000000', accent: '#000000', gold: '#000000', verse: '#000000', muted: '#333333', frame: '#000000' };
+    }
     return '#bookBody{background:' + t.page + ' !important;color:' + t.ink + ' !important;' +
       'font-size:' + settings.font + 'px !important;padding:1.2rem 1.1rem 4rem}' +
       '#bookBody h2{color:' + t.accent + ' !important}' +
@@ -188,7 +194,30 @@
       '#bookBody .isnad{color:' + t.muted + ' !important}' +
       '#bookBody .frame{border-color:' + t.frame + ' !important;outline-color:' + t.gold + ' !important}' +
       '#bookBody .cover h1{color:' + t.accent + ' !important}' +
-      '#bookBody a{color:' + t.ink + ' !important}';
+      '#bookBody a{color:' + t.ink + ' !important}' +
+      /* غلاف مستقل بارتفاع الشاشة وفهرس مستقل بعده — لا تراكب على هاتف ضيق */
+      '#bookBody .cover{height:auto !important;display:flex;flex-direction:column;justify-content:center;' +
+      'min-height:calc(100vh - var(--rbarh,56px) - 5.5rem);padding:1rem 0 2rem;text-align:center}' +
+      '#bookBody .frame{margin:0}' +
+      '#bookBody .cover h1{font-size:2rem;line-height:1.6}' +
+      '#bookBody .cover .author{font-size:1.15rem}' +
+      '#bookBody .cover .note{padding:0}' +
+      '#bookBody h2.toc-title,#bookBody .toc h2{margin:2.5rem 0 1rem;padding-top:2rem;' +
+      'border-top:1px solid ' + t.gold + '}' +
+      '#bookBody ul.toc,#bookBody .toc ol{padding:0;margin:0 0 2rem}' +
+      '#bookBody .orn,#bookBody .num,#bookBody .kicker{color:' + t.gold + ' !important}' +
+      '#bookBody img{max-width:100%}';
+  }
+  function refreshReaderStyle() {
+    var st = $('bookBody').querySelector('style');
+    if (!st || !cur) return;
+    var doc = new DOMParser().parseFromString(cur.html, 'text/html');
+    var style = doc.querySelector('style');
+    st.textContent = scopeCSS(style ? style.textContent : '') + themeOverride();
+  }
+  function measureRbar() {
+    var bar = $('rbar');
+    if (bar) document.documentElement.style.setProperty('--rbarh', bar.offsetHeight + 'px');
   }
   function openBook(id) {
     var meta = allBooks().filter(function (b) { return b.id === id; })[0];
@@ -200,8 +229,11 @@
       $('bookBody').innerHTML = '<style>' + scopeCSS(style ? style.textContent : '') + themeOverride() + '</style>' +
         doc.body.innerHTML;
       $('bookBody').classList.remove('editing');
+      editing = false; $('rEdit').classList.remove('on');
+      $('view-reader').classList.remove('immersive');
       $('rTitle').textContent = meta.title;
       show('reader');
+      measureRbar();
       bindReaderLinks();
       var p = progress[id];
       if (p && p.ratio > 0.01) {
@@ -231,6 +263,45 @@
     saveProgress(); stopTts(); show('home'); renderLibrary($('libSearch').value.trim());
   }
   $('rBack').onclick = closeReader;
+  window.addEventListener('resize', measureRbar);
+
+  /* زر ليلي صريح في شريط القارئ: يبدّل فورًا ويحفظ، ويرجع للسمة السابقة */
+  function syncNightBtn() {
+    var on = settings.theme === 'night';
+    $('rNight').classList.toggle('on', on);
+    $('rNight').textContent = on ? '☀️ نهاري' : '🌙 ليلي';
+    var bw = settings.colorMode === 'bw';
+    $('rBW').classList.toggle('on', bw);
+    $('rBW').textContent = bw ? 'الأصلي' : 'أبيض وأسود';
+  }
+  /* لون القراءة: الأصلي كما هو، أو أبيض وأسود بلا ألوان */
+  $('rBW').onclick = function () {
+    settings.colorMode = settings.colorMode === 'bw' ? 'original' : 'bw';
+    applySettings();
+    refreshReaderStyle();
+    toast(settings.colorMode === 'bw' ? 'القراءة بالأبيض والأسود' : 'ألوان الكتاب الأصلية');
+  };
+  $('rNight').onclick = function () {
+    if (settings.theme === 'night') {
+      settings.theme = settings.prevTheme || 'desert';
+    } else {
+      settings.prevTheme = settings.theme;
+      settings.theme = 'night';
+    }
+    applySettings();
+    refreshReaderStyle();
+    toast(settings.theme === 'night' ? 'القراءة الليلية' : 'القراءة النهارية');
+  };
+
+  /* نقرة على منطقة القراءة تخفي الشريط العلوي، وثانية تعيده */
+  $('bookBody').addEventListener('click', function (ev) {
+    if (editing || currentView !== 'reader') return;
+    if ($('sheet').classList.contains('on')) return;
+    if (ev.target.closest('a,button,input,textarea,select,mark')) return;
+    var sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed && String(sel).trim()) return;
+    $('view-reader').classList.toggle('immersive');
+  });
   function saveProgress() {
     if (!cur || currentView !== 'reader') return;
     var max = document.body.scrollHeight - innerHeight;
@@ -618,6 +689,7 @@
     });
     $('fontRange').value = settings.font;
     $('fontSample').style.fontSize = settings.font + 'px';
+    syncNightBtn();
     store.set('settings', settings);
   }
   document.querySelectorAll('#themePick .theme').forEach(function (el) {

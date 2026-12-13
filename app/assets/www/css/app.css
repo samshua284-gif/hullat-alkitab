@@ -37,7 +37,7 @@ body.theme-modern .feat{background:linear-gradient(135deg,#0d3f96,#1458d4)}
 .btn.small{padding:5px 14px;font-size:14px;margin-top:6px}
 .grid{display:flex;flex-wrap:wrap;gap:12px;padding:0 16px}
 .book{width:calc(33.333% - 8px);text-align:center;cursor:pointer}
-.cover{height:118px;border-radius:10px;padding:14px 6px;font-size:16px;font-weight:bold;line-height:1.6;color:#f5d97e;border:1.5px solid var(--gold);display:flex;align-items:center;justify-content:center}
+.bookcover{height:118px;border-radius:10px;padding:14px 6px;font-size:16px;font-weight:bold;line-height:1.6;color:#f5d97e;border:1.5px solid var(--gold);display:flex;align-items:center;justify-content:center}
 .c1{background:linear-gradient(180deg,#14532d,#0c3520)}.c2{background:linear-gradient(180deg,#7a1f1f,#4d1212)}
 .c3{background:linear-gradient(180deg,#1e3a5f,#12253f)}.c4{background:linear-gradient(180deg,#5b3a8a,#38235c)}
 .c5{background:linear-gradient(180deg,#8a5a2b,#5f3d1a)}.c6{background:linear-gradient(180deg,#0f5e5c,#083836)}
@@ -69,7 +69,10 @@ input[type=range]{width:calc(100% - 32px);margin:6px 16px;accent-color:var(--acc
 .spin{text-align:center;padding:26px;color:var(--accent);font-size:17px}
 /* القارئ */
 #reader{padding-bottom:0}
-.rbar{position:sticky;top:0;background:var(--nav);color:var(--navink);display:flex;align-items:center;gap:2px;padding:8px 6px;z-index:60;flex-wrap:wrap}
+#view-reader{padding-top:var(--rbarh,56px);transition:padding-top .25s}
+#view-reader.immersive{padding-top:0}
+.rbar{position:fixed;top:0;right:0;left:0;background:var(--nav);color:var(--navink);display:flex;align-items:center;gap:2px;padding:8px 6px;z-index:60;flex-wrap:wrap;transition:transform .25s,opacity .25s}
+#view-reader.immersive .rbar{transform:translateY(-110%);opacity:0;pointer-events:none}
 .rbar button{background:none;border:none;color:inherit;font:inherit;font-size:15px;padding:7px 9px;cursor:pointer;border-radius:9px}
 .rbar button.on{color:var(--gold2);font-weight:bold}
 .rbar .rt{flex:1;font-size:16px;font-weight:bold;color:var(--gold2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
@@ -83,7 +86,6 @@ input[type=range]{width:calc(100% - 32px);margin:6px 16px;accent-color:var(--acc
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:70;display:none}
 .scrim.on{display:block}
 .toast{position:fixed;bottom:92px;right:16px;left:16px;background:#1c1409;color:#f5d97e;border:1px solid var(--gold);border-radius:14px;padding:12px 16px;text-align:center;font-size:16px;z-index:100;display:none}
-</style>
 
 .pager{display:flex;align-items:center;gap:10px;padding:14px 16px 0}
 .pager span{flex:1;text-align:center;font-size:16px;color:var(--accent);font-weight:bold}
