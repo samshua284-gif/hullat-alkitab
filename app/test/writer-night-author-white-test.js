@@ -1,9 +1,11 @@
 /* اختبار 1.33 تصحيح فهم 1.32 بأمر Hilal: «اقصد العنوان باللون
    الأبيض والاسم لايتغير كما الوضع النهاري» — كلمة «العنوان» بيضاء
-   ليلًا على الغلاف واسم الكاتب يبقى بلونه النهاري الأحمر، وعنوان
-   الكتاب و«من تأليف الكاتب» ذهبيان كما هما. وأيضًا صفحته الداخلية
-   لم يكن يتغير فيها شيء ليلًا ونهارًا، فصارت ليلًا بخلفية داكنة
-   ونص واضح، والنهاري وPDF بألوانه كما اختارها. */
+   ليلًا على الغلاف واسم الكاتب يبقى بلونه النهاري الأحمر، و«من
+   تأليف الكاتب» ذهبية ليلًا. وأيضًا صفحته الداخلية لم يكن يتغير
+   فيها شيء ليلًا ونهارًا، فصارت ليلًا بخلفية داكنة ونص واضح،
+   والنهاري وPDF بألوانه كما اختارها.
+   و1.34 بأمره: «عنوان الكتاب وعنوان الصفحه لايتغير لونهم في
+   الوضع الليلي» — يبقيان بلونيهما النهاريين المختارين لا ذهبيين. */
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require(process.env.HOME + '/workspace/hullat-alkitab-app/deps/node_modules/jsdom');
@@ -51,6 +53,8 @@ function boot(mem) {
   d.getElementById('wrPdfEnd').click(); await sleep(60);
   ok((mem.__printed || '').includes('--wac:#cc0000'),
      'PDF: اسم الكاتب بلونه النهاري الأحمر كما اختاره');
+  ok((mem.__printed || '').includes('.cover .cover-label{color:#6b7c2e;font-size:1.4rem'),
+     'PDF: «العنوان» مكبّرة قليلًا (1.34)');
 
   d.getElementById('wrTypesetEnd').click(); await sleep(60);
   const col = sel => { const el = d.querySelector(sel);
@@ -61,6 +65,8 @@ function boot(mem) {
   ok(col(label) === 'rgb(107, 124, 46)' && col(title) === 'rgb(138, 90, 43)' &&
      col(author) === 'rgb(204, 0, 0)',
      'نهارًا: «العنوان» زيتونية والعنوان والاسم بلونيهما كما اختارهما');
+  ok(w.getComputedStyle(d.querySelector(label)).fontSize === '22.4px',
+     'نهارًا: «العنوان» مكبّرة قليلًا 1.4rem (1.34)');
 
   const sec = d.querySelector('#bookBody section.writer-chapter');
   const wpage = sec.closest('.wpage');
@@ -72,14 +78,17 @@ function boot(mem) {
   d.getElementById('rNight').click(); await sleep(30);
   ok(col(label) === 'rgb(255, 255, 255)',
      'ليلًا: كلمة «العنوان» باللون الأبيض (1.33)');
+  ok(w.getComputedStyle(d.querySelector(label)).fontSize === '22.4px',
+     'ليلًا: «العنوان» مكبّرة قليلًا 1.4rem (1.34)');
   ok(col(author) === 'rgb(204, 0, 0)',
      'ليلًا: اسم الكاتب لا يتغير عن النهاري، يبقى أحمر كما اختاره');
-  ok(col(title) === 'rgb(233, 199, 102)' && col(kicker) === 'rgb(233, 199, 102)',
-     'ليلًا: عنوان الكتاب و«من تأليف الكاتب» ذهبيان كما هما');
+  ok(col(title) === 'rgb(138, 90, 43)' && col(kicker) === 'rgb(233, 199, 102)',
+     'ليلًا: عنوان الكتاب بلونه النهاري لا يتغير (1.34) و«من تأليف الكاتب» ذهبية');
   ok(bg(wpage) === 'rgb(16, 19, 28)' &&
      col('#bookBody section.writer-chapter p') === 'rgb(232, 228, 216)' &&
-     col('#bookBody section.writer-chapter h2.ch.ptitle') === 'rgb(233, 199, 102)',
-     'ليلًا: الصفحة الداخلية خلفية داكنة ونص واضح وعنوانها ذهبي');
+     col('#bookBody section.writer-chapter h2.ch.ptitle') === 'rgb(0, 0, 255)' &&
+     col('#bookBody .toc a.toc-ptitle') === 'rgb(0, 0, 255)',
+     'ليلًا: الصفحة الداخلية خلفية داكنة ونص واضح وعنوانها بلونه النهاري لا يتغير (1.34)');
 
   d.getElementById('rNight').click(); await sleep(30);
   ok(col(author) === 'rgb(204, 0, 0)' && col(label) === 'rgb(107, 124, 46)',

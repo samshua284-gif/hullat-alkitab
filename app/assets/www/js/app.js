@@ -1187,7 +1187,9 @@
       cur.html.indexOf('من تأليف الكاتب') >= 0;
     if (!isWriter) return '';
     var css = '#bookBody p.first::first-letter{font-size:inherit !important;' +
-      'color:inherit !important;font-weight:inherit !important}';
+      'color:inherit !important;font-weight:inherit !important}' +
+      /* «العنوان» أكبر قليلًا بأمر Hilal (1.34) نهارًا وليلًا */
+      '#bookBody .cover .cover-label{font-size:1.4rem !important}';
     if (settings.readTheme === 'night' || settings.colorMode === 'bw') {
       /* الصفحة الداخلية ليلًا (1.33): كانت لا يتغير فيها شيء كما
          في لقطة Hilal الثانية — خلفية الصفحة النهارية مضمّنة على
@@ -1209,16 +1211,22 @@
         '{color:' + t.gold + ' !important}' +
         '#bookBody .wpage-num{color:' + t.muted + ' !important}' +
         '#bookBody .toc a.toc-ptitle{color:' + t.accent + ' !important}';
-      /* الوضع الليلي على الغلاف (1.33 تصحيح فهم 1.32): كلمة
-         «العنوان» باللون الأبيض، واسم الكاتب لا يتغير لونه عن
-         الوضع النهاري فيبقى بلونه الذي اختاره، وعنوان الكتاب
-         و«من تأليف الكاتب» ذهبيان كما هما ليلًا */
+      /* الوضع الليلي على الغلاف (1.33 تصحيح فهم 1.32، و1.34):
+         كلمة «العنوان» باللون الأبيض، واسم الكاتب وعنوان الكتاب
+         وعنوان الصفحة لا تتغير ألوانهم عن الوضع النهاري فيبقون
+         بألوانهم التي اختارها، و«من تأليف الكاتب» ذهبية ليلًا */
       if (settings.readTheme === 'night' && settings.colorMode !== 'bw')
         nightCss += '#bookBody .cover .cover-label{color:#ffffff !important}' +
-          '#bookBody .cover h1,#bookBody .cover .kicker{color:#e9c766 !important}' +
+          '#bookBody .cover .kicker{color:#e9c766 !important}' +
+          '#bookBody .cover h1{color:var(--wtc,#8a5a2b) !important}' +
           '#bookBody .cover h1.wtitle{font-size:var(--wts) !important}' +
           '#bookBody .cover .author.wauthor{color:var(--wac) !important;' +
-          'font-size:var(--was) !important}';
+          'font-size:var(--was) !important}' +
+          '#bookBody section.writer-chapter h2.ch{color:var(--ptc,var(--wpc)) !important}' +
+          '#bookBody section.writer-chapter h2.ch.ptitle{color:var(--ptc) !important;' +
+          'font-size:var(--pts) !important}' +
+          '#bookBody .toc a.toc-ptitle{color:var(--ptc) !important;' +
+          'font-size:var(--pts) !important}';
       else
         nightCss += '#bookBody .cover .cover-label,#bookBody .cover .author' +
           '{color:' + t.ink + ' !important}';

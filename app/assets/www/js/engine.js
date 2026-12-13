@@ -341,8 +341,9 @@
         '\n.writer-chapter p,.writer-chapter .verse,.writer-chapter figcaption,' +
         '.writer-chapter .isnad{color:var(--wpc) !important;font-family:var(--wpf)}' +
         '\n.writer-chapter .end{color:inherit}' +
-        /* «العنوان» فوق عنوان الكتاب مباشرة باللون الزيتوني (1.31) */
-        '\n.cover .cover-label{color:#6b7c2e;font-size:1.05rem;margin-bottom:.2rem}' +
+        /* «العنوان» فوق عنوان الكتاب مباشرة باللون الزيتوني (1.31)،
+           وكبّرت قليلًا بأمر Hilal (1.34) بلا مزاحمة لعنوان الكتاب */
+        '\n.cover .cover-label{color:#6b7c2e;font-size:1.4rem;margin-bottom:.2rem}' +
         '\n.cover h1.wtitle{color:var(--wtc);font-size:var(--wts)}' +
         '\n.cover .author.wauthor{color:var(--wac);font-size:var(--was)}' +
         '\n.writer-chapter h2.ch.ptitle{color:var(--ptc);font-size:var(--pts)}' +
@@ -408,7 +409,7 @@
       'var lb=fr.querySelector(".cover-label");' +
       'if(h1&&!lb){lb=document.createElement("div");' +
       'lb.className="cover-label";lb.textContent="العنوان";}' +
-      'if(lb){lb.style.cssText="color:#6b7c2e;font-size:1.05rem;margin-bottom:.2rem";' +
+      'if(lb){lb.style.cssText="color:#6b7c2e;font-size:1.4rem;margin-bottom:.2rem";' +
       'fr.insertBefore(lb,fr.firstChild);}' +
       'if(h1&&lb)lb.after(h1);else if(h1)fr.insertBefore(h1,fr.firstChild);' +
       'if(kk&&au){fr.insertBefore(kk,au);}' +
