@@ -291,6 +291,14 @@
     $(id).addEventListener('input', applyStyleChange);
     $(id).addEventListener('change', applyStyleChange);
   });
+  /* اختيار «الكتاب كله» يطبّق نمط الصفحة الحالية على الكتاب كله
+     فور اختياره (1.37): كان الاختيار وحده لا يفعل شيئًا حتى
+     يغيّر لونًا أو حجمًا بعده، فبدت الميزة لا تعمل (لقطة Hilal) */
+  $('wrScope').addEventListener('change', function () {
+    if (!cur || $('wrScope').value !== 'book') return;
+    applyStyleChange();
+    A.toast('طُبّق لون هذه الصفحة وحجم خطها على الكتاب كله');
+  });
 
   /* التنضيد: كل صفحة فصل بعنوانها، بأنماط الكاتب */
   function draftToBook() {

@@ -58,13 +58,13 @@ function boot(mem) {
   await sleep(10);
   ok(!sheetOn(), 'بلا وضع تصحيح نقرة التعليق لا تفتح ورقة');
 
-  /* مع التوسيع مفعّلًا أيضًا: أسطر التعليق مفصولة ونقرتها تصحح */
-  d.getElementById('rWiden').click();
-  await sleep(10);
-  ok(cap().querySelector('.widen-line'), 'التوسيع مفعّل وأبيات التعليق أسطر مستقلة');
+  /* «توسيع النص» حُذف كليًا بأمر Hilal (1.37): لا زر في الشريط */
+  ok(!d.getElementById('rWiden') &&
+     !d.getElementById('rbar').textContent.includes('توسيع النص'),
+     'لا زر «توسيع النص» في شريط القارئ');
   d.getElementById('rEdit').click();
   await sleep(10);
-  cap().querySelector('.widen-line').click();
+  cap().click();
   await sleep(10);
   const ta = d.getElementById('fixText');
   ok(sheetOn() && ta && ta.value === poem,
@@ -81,13 +81,10 @@ function boot(mem) {
   ok(!sheetOn() && cap().textContent.includes('تهوي بك') &&
      !cap().textContent.includes('تهويبك'),
      'الحفظ ثبّت التصحيح وظهر في الصفحة');
-  ok(cap().querySelectorAll('.widen-line').length === 3,
-     'التوسيع أعيد قياسه على النص المصحّح فبقي متسعًا');
   const overrides = JSON.parse(mem['hullat.overrides'] || '{}');
   const saved = overrides[id] || '';
-  ok(saved.includes('تهوي بك') && !saved.includes('تهويبك') &&
-     !/widen-line|data-widened/.test(saved),
-     'النسخة المحفوظة فيها التصحيح بلا أثر توسيع');
+  ok(saved.includes('تهوي بك') && !saved.includes('تهويبك'),
+     'النسخة المحفوظة فيها التصحيح');
   ok(!body.classList.contains('editing') &&
      !d.getElementById('rEdit').classList.contains('on'),
      'الحفظ أغلق وضع التصحيح كما تقرر في 1.25');
