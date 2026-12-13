@@ -103,6 +103,11 @@
   function toggleImmersive(id) {
     $(id).classList.toggle('immersive');
     syncSystemBars();
+    /* ارتفاع صفحة كتاب الكاتب يتغير مع الأشرطة: إعادة ملاءمة (1.20) */
+    if (id === 'view-reader' && typeof paged !== 'undefined' && paged) {
+      fitPagedPages();
+      setTimeout(fitPagedPages, 320);
+    }
   }
   function show(view) {
     currentView = view;
@@ -1148,6 +1153,7 @@
     var pct = $('fontPct');
     if (pct) pct.textContent = 'حجم الخط: ' + E.toArabicDigits(fontPercent()) + '٪';
     if (save) store.set('settings', settings);
+    if (typeof paged !== 'undefined' && paged) fitPagedPages();
     return settings.font;
   }
   var pinch = null, suppressClickUntil = 0, badgeTimer = null;
@@ -1166,6 +1172,18 @@
   $('bookBody').addEventListener('touchstart', function (ev) {
     if (currentView !== 'reader') return;
     if (ev.touches && ev.touches.length === 2) {
+      /* 1.20: في وضع الصفحات القرصة تكبّر الصفحة نفسها وتصغّرها،
+         لا حجم خط القارئ الذي لا يمسّ أنماط صفحة الكاتب الثابتة */
+      if (typeof paged !== 'undefined' && paged) {
+        if (pagedSwipe && pagedSwipe.dragging && !pagedSwipe.pan)
+          settlePaged(pagedSwipe.dir || 1, false);
+        pagedSwipe = null;
+        pinch = { dist: touchDist(ev.touches), pagedZoom: paged.zoom };
+        touchStart = null;
+        if (ev.cancelable) ev.preventDefault();
+        showPagedZoomBadge();
+        return;
+      }
       pinch = { dist: touchDist(ev.touches), font: settings.font };
       touchStart = null;
       if (ev.cancelable) ev.preventDefault();
@@ -1179,15 +1197,29 @@
     if (ev.cancelable) ev.preventDefault();
     var d = touchDist(ev.touches);
     if (pinch.dist > 0 && d > 0) {
-      applyFontSize(pinch.font * d / pinch.dist, false);
-      showPinchBadge();
+      if (pinch.pagedZoom != null && typeof paged !== 'undefined' && paged) {
+        paged.zoom = Math.min(4, Math.max(0.7, pinch.pagedZoom * d / pinch.dist));
+        clampPagedPan();
+        applyPagedZoom();
+        showPagedZoomBadge();
+      } else {
+        applyFontSize(pinch.font * d / pinch.dist, false);
+        showPinchBadge();
+      }
     }
   }, { passive: false });
   function endTouch(ev) {
     if (pinch && (!ev.touches || ev.touches.length < 2)) {
+      var wasPaged = pinch.pagedZoom != null;
       pinch = null;
-      applyFontSize(settings.font, true);
-      showPinchBadge();
+      if (wasPaged && typeof paged !== 'undefined' && paged) {
+        if (paged.zoom > 0.95 && paged.zoom < 1.05) resetPagedZoom();
+        else { clampPagedPan(); applyPagedZoom(); }
+        showPagedZoomBadge();
+      } else {
+        applyFontSize(settings.font, true);
+        showPinchBadge();
+      }
       suppressClickUntil = Date.now() + 400;
       return;
     }
@@ -1214,7 +1246,7 @@
      قارئ الكتاب المستورد: الصفحة تتبع الإصبع والمجاورة تنزلق معها
      وإكمال ناعم ولفّ بعد الأخيرة للأولى، لا تمرير عمودي طويل.
      كل صفحة كتبها صفحة كتاب واحدة، ورقمها تحتها بهدوء. */
-  var paged = null; // {pages:[el], idx, animating, neighbor}
+  var paged = null; // {pages:[el], idx, animating, neighbor, zoom, tx, ty}
   function isWriterBook() {
     return !!(cur && cur.html && (cur.html.indexOf('writer-chapter') >= 0 ||
       cur.html.indexOf('من تأليف الكاتب') >= 0));
@@ -1223,6 +1255,7 @@
     paged = null;
     $('bookBody').classList.remove('paged');
     $('view-reader').classList.remove('paged');
+    applyPagedZoom();
     if (!isWriterBook()) return;
     var body = $('bookBody');
     /* كتبه المنضّدة قبل 1.17 فيها عنوان تلقائي «الصفحة ١» فوق
@@ -1242,7 +1275,16 @@
       page.className = 'wpage';
       page.dataset.idx = i;
       body.insertBefore(page, child);
-      page.appendChild(child);
+      /* 1.20: المحتوى داخل منطقة ملاءمة فوق رقم الصفحة؛ المنطقة
+         تُقاس ويُصغَّر غلافها حتى يدخل المحتوى كله في ارتفاع
+         الصفحة، فلا تمرير لأسفل ولا رقم مختفٍ تحت الطية */
+      var fit = document.createElement('div');
+      fit.className = 'wpage-fit';
+      var scaleWrap = document.createElement('div');
+      scaleWrap.className = 'wpage-scale';
+      scaleWrap.appendChild(child);
+      fit.appendChild(scaleWrap);
+      page.appendChild(fit);
       if (child.classList && child.classList.contains('writer-chapter')) {
         chapterNo++;
         if (child.style.backgroundColor) page.style.background = child.style.backgroundColor;
@@ -1255,9 +1297,84 @@
     });
     body.classList.add('paged');
     $('view-reader').classList.add('paged');
-    paged = { pages: pages, idx: 0, animating: false, neighbor: null };
+    paged = { pages: pages, idx: 0, animating: false, neighbor: null,
+              zoom: 1, tx: 0, ty: 0 };
     layoutPaged();
+    fitPagedPages();
+    /* صور لم تكتمل أبعادها عند الفتح: إعادة ملاءمة عند تحميلها،
+       ومرة بعد استقرار التخطيط والخطوط */
+    body.querySelectorAll('.wpage img').forEach(function (img) {
+      if (!img.complete) img.addEventListener('load', fitPagedPages);
+    });
+    if (window.requestAnimationFrame) requestAnimationFrame(fitPagedPages);
+    setTimeout(fitPagedPages, 350);
   }
+  /* ملاءمة كل صفحة للشاشة: قياس المحتوى الطبيعي وتصغيره بلا قصّ
+     حرف أو صورة حتى يدخل في منطقة المحتوى فوق رقم الصفحة */
+  function fitPagedPages() {
+    if (!paged) return;
+    paged.pages.forEach(function (page) {
+      var fit = page.querySelector('.wpage-fit');
+      var wrap = page.querySelector('.wpage-scale');
+      if (!fit || !wrap) return;
+      var availH = fit.clientHeight, availW = fit.clientWidth;
+      if (!availH || !availW) return; /* لا تخطيط بعد (أو اختبار) */
+      wrap.style.transform = 'none';
+      var naturalH = wrap.scrollHeight, naturalW = wrap.scrollWidth;
+      var s = 1;
+      if (naturalH > availH) s = Math.min(s, availH / naturalH);
+      if (naturalW > availW) s = Math.min(s, availW / naturalW);
+      page.dataset.fit = s;
+      wrap.style.transform = s < 1 ? 'scale(' + s + ')' : '';
+    });
+    clampPagedPan();
+    applyPagedZoom();
+  }
+  /* تكبير الصفحة الحالية بالقرصة (حتى ٤× ودون الطبيعي إلى ٧٠٪)
+     وتحريكها بالسحب وهي مكبّرة؛ رقم الصفحة ثابت ظاهر تحتها */
+  function clampPagedPan() {
+    if (!paged) return;
+    var body = $('bookBody');
+    var W = body.clientWidth || window.innerWidth || 400;
+    var fit = paged.pages[paged.idx] &&
+      paged.pages[paged.idx].querySelector('.wpage-fit');
+    var H = (fit && fit.clientHeight) || body.clientHeight ||
+      window.innerHeight || 700;
+    var mx = Math.max(0, (W * paged.zoom - W) / 2);
+    var my = Math.max(0, (H * paged.zoom - H) / 2);
+    paged.tx = Math.min(mx, Math.max(-mx, paged.tx));
+    paged.ty = Math.min(my, Math.max(-my, paged.ty));
+  }
+  function applyPagedZoom() {
+    var chip = $('pagedZoomReset');
+    if (!paged) { if (chip) chip.style.display = 'none'; return; }
+    paged.pages.forEach(function (page, i) {
+      var fit = page.querySelector('.wpage-fit');
+      if (!fit) return;
+      fit.style.transform = (i === paged.idx && paged.zoom !== 1)
+        ? 'translate(' + paged.tx + 'px,' + paged.ty + 'px) scale(' + paged.zoom + ')'
+        : '';
+    });
+    if (chip) {
+      chip.style.display = paged.zoom !== 1 ? 'block' : 'none';
+      chip.textContent = 'الحجم الطبيعي · ' +
+        E.toArabicDigits(Math.round(paged.zoom * 100)) + '٪';
+    }
+  }
+  function resetPagedZoom() {
+    if (!paged) return;
+    paged.zoom = 1; paged.tx = 0; paged.ty = 0;
+    applyPagedZoom();
+  }
+  function showPagedZoomBadge() {
+    if (!paged) return;
+    var badge = $('pinchBadge'); if (!badge) return;
+    badge.textContent = E.toArabicDigits(Math.round(paged.zoom * 100)) + '٪';
+    badge.classList.add('on');
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(function () { badge.classList.remove('on'); }, 900);
+  }
+  $('pagedZoomReset').onclick = function () { resetPagedZoom(); };
   function layoutPaged() {
     if (!paged) return;
     paged.pages.forEach(function (p, i) {
@@ -1268,6 +1385,7 @@
       p.style.visibility = i === paged.idx ? 'visible' : 'hidden';
     });
     paged.neighbor = null;
+    applyPagedZoom();
   }
   function pagedWrap(i) {
     var n = paged.pages.length;
@@ -1276,6 +1394,7 @@
   function gotoPaged(i) {
     if (!paged) return;
     paged.idx = pagedWrap(i);
+    resetPagedZoom(); /* كل صفحة تبدأ بحجمها الطبيعي الملائم */
     layoutPaged();
     saveProgress();
   }
@@ -1320,7 +1439,10 @@
     var finish = function () {
       if (done) return; done = true;
       paged.animating = false;
-      if (commit && paged.neighbor) paged.idx = paged.neighbor.idx;
+      if (commit && paged.neighbor) {
+        paged.idx = paged.neighbor.idx;
+        resetPagedZoom();
+      }
       layoutPaged();
       if (commit) saveProgress();
     };
@@ -1335,6 +1457,8 @@
       ev.touches && ev.touches.length === 1 && !paged.animating)
       ? { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX,
           y: ev.touches[0].clientY, dragging: false, dir: 0, dx: 0,
+          /* مكبّرة: السحب يحرّك الصفحة، وطبيعية أو مصغّرة: يقلّبها */
+          pan: paged.zoom > 1, tx: paged.tx, ty: paged.ty, overX: 0,
           pts: [{ x: ev.touches[0].clientX, t: ev.timeStamp || Date.now() }] }
       : null;
   }, { passive: true });
@@ -1345,6 +1469,30 @@
     var dy = ev.touches[0].clientY - pagedSwipe.y;
     pagedSwipe.pts.push({ x: ev.touches[0].clientX, t: now });
     if (pagedSwipe.pts.length > 8) pagedSwipe.pts.shift();
+    if (pagedSwipe.pan) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) > 6) pagedSwipe.dragging = true;
+      if (!pagedSwipe.dragging) return;
+      if (ev.cancelable) ev.preventDefault();
+      var rawTx = pagedSwipe.tx + dx;
+      paged.tx = rawTx;
+      paged.ty = pagedSwipe.ty + dy;
+      clampPagedPan();
+      /* ما تجاوز طرف الصفحة المكبّرة: تمريرة أبعد تقلّب كالمستورد */
+      pagedSwipe.overX = rawTx - paged.tx;
+      pagedSwipe.dx = dx; pagedSwipe.dy = dy;
+      applyPagedZoom();
+      if (Math.abs(pagedSwipe.overX) > 4) {
+        var pdir = pagedSwipe.overX > 0 ? 1 : -1;
+        if (pdir !== pagedSwipe.dir) { pagedSwipe.dir = pdir; showPagedNeighbor(pdir); }
+        var W = $('bookBody').clientWidth || window.innerWidth || 400;
+        if (paged.neighbor) {
+          paged.neighbor.el.style.transition = 'none';
+          paged.neighbor.el.style.transform =
+            'translateX(' + (pagedSwipe.overX - pdir * W) + 'px)';
+        }
+      } else if (paged.neighbor) layoutPaged();
+      return;
+    }
     if (!pagedSwipe.dragging && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy))
       pagedSwipe.dragging = true;
     if (pagedSwipe.dragging) {
@@ -1362,6 +1510,15 @@
     var dx = t ? t.clientX - sw.x : sw.dx;
     var dy = t ? t.clientY - sw.y : 0;
     if (!sw.dragging) return;
+    if (sw.pan) {
+      suppressClickUntil = Date.now() + 500;
+      if (Math.abs(sw.overX) >= 70 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        var pdir = sw.overX > 0 ? 1 : -1;
+        if (pdir !== sw.dir) showPagedNeighbor(pdir);
+        settlePaged(pdir, true); /* إكمال انزلاق ناعم لا قفزة */
+      } else layoutPaged(); /* إخفاء المجاورة المطلة وبقاء موضع التحريك */
+      return;
+    }
     suppressClickUntil = Date.now() + 500;
     var dir = dx > 0 ? 1 : -1;
     var pts = sw.pts, vx = 0;
@@ -1379,9 +1536,15 @@
   }
   $('bookBody').addEventListener('touchend', endPagedSwipe);
   $('bookBody').addEventListener('touchcancel', function () {
-    if (pagedSwipe && pagedSwipe.dragging && paged)
-      settlePaged(pagedSwipe.dir || 1, false);
+    if (pagedSwipe && pagedSwipe.dragging && paged) {
+      if (pagedSwipe.pan) layoutPaged();
+      else settlePaged(pagedSwipe.dir || 1, false);
+    }
     pagedSwipe = null;
+  });
+  /* تدوير الهاتف أو تغيّر ارتفاع الشاشة: إعادة ملاءمة الصفحات */
+  window.addEventListener('resize', function () {
+    if (paged && currentView === 'reader') fitPagedPages();
   });
 
   /* opts.fromStart: الفتح فور التنضيد يبدأ من أول الكتاب (الغلاف
@@ -1450,6 +1613,7 @@
   function closeReader() {
     saveProgress(); stopTts();
     paged = null;
+    applyPagedZoom(); /* إخفاء زر الحجم الطبيعي خارج القارئ */
     $('bookBody').classList.remove('paged');
     $('view-reader').classList.remove('paged');
     show(readerReturn);
@@ -1724,9 +1888,11 @@
     clone.querySelectorAll('style').forEach(function (s) { s.remove(); });
     /* أغلفة صفحات كتاب الكاتب وأرقامها عرض قراءة فقط، لا تُحفظ في النسخة */
     clone.querySelectorAll('.wpage-num').forEach(function (s) { s.remove(); });
-    clone.querySelectorAll('.wpage').forEach(function (p) {
-      while (p.firstChild) p.parentNode.insertBefore(p.firstChild, p);
-      p.remove();
+    ['.wpage-scale', '.wpage-fit', '.wpage'].forEach(function (sel) {
+      clone.querySelectorAll(sel).forEach(function (p) {
+        while (p.firstChild) p.parentNode.insertBefore(p.firstChild, p);
+        p.remove();
+      });
     });
     var doc = new DOMParser().parseFromString(cur.html, 'text/html');
     var style = doc.querySelector('style');
@@ -2045,6 +2211,7 @@
     correctOcrText: correctOcrText, parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates,
     updateMkCount: updateMkCount, setMkText: setMkText,
     layoutPdfImg: layoutPdfImg, getPdfCur: function () { return pdfCur; },
-    getPaged: function () { return paged; }, gotoPaged: gotoPaged
+    getPaged: function () { return paged; }, gotoPaged: gotoPaged,
+    fitPagedPages: fitPagedPages, resetPagedZoom: resetPagedZoom
   };
 })();
