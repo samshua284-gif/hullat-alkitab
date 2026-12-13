@@ -1188,9 +1188,21 @@
     if (!isWriter) return '';
     var css = '#bookBody p.first::first-letter{font-size:inherit !important;' +
       'color:inherit !important;font-weight:inherit !important}';
-    if (settings.readTheme === 'night' || settings.colorMode === 'bw')
-      return css + '#bookBody section.writer-chapter{background:transparent !important;' +
+    if (settings.readTheme === 'night' || settings.colorMode === 'bw') {
+      var nightCss = css + '#bookBody section.writer-chapter{background:transparent !important;' +
         'color:inherit !important}';
+      /* الوضع الليلي (1.32): اسم الكاتب على الغلاف أبيض فقط،
+         و«العنوان» وعنوان الكتاب و«من تأليف الكاتب» تبقى ذهبية
+         كما في لقطة Hilal؛ والنهاري يعيد كلًّا بلونه كما اختاره،
+         وPDF بألوانه النهارية. الأبيض والأسود اختيار صريح يبقى غالبًا */
+      if (settings.readTheme === 'night' && settings.colorMode !== 'bw')
+        nightCss += '#bookBody .cover .cover-label,#bookBody .cover h1,' +
+          '#bookBody .cover .kicker{color:#e9c766 !important}' +
+          '#bookBody .cover .author{color:#ffffff !important}' +
+          '#bookBody .cover h1.wtitle{font-size:var(--wts) !important}' +
+          '#bookBody .cover .author.wauthor{font-size:var(--was) !important}';
+      return nightCss;
+    }
     /* عنوان الكتاب واسم الكاتب وعنوان الصفحة كلٌّ بلونه وحجمه
        المستقلين كما اختارها الكاتب (1.17)، في الغلاف والفهرس والصفحات */
     return css +
