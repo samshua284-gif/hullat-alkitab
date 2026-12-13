@@ -176,20 +176,23 @@
   <div id="bookBody"></div>
 </section>
 
-<!-- قارئ PDF المستورد -->
+<!-- قارئ PDF المستورد: كامل الشاشة، خياراته كخيارات القارئ المنضّد -->
 <section id="view-pdf" class="view">
   <div class="rbar" id="pdfbar">
     <button id="pdfBack">‹ رجوع</button>
     <span class="rt" id="pdfTitle"></span>
+    <button id="pdfNight">🌙 ليلي</button>
+    <button id="pdfBW">أبيض وأسود</button>
+    <button id="pdfMark">علامة</button>
+    <button id="pdfExport">تصدير</button>
     <button id="pdfOcrBtn">تحويله كتابًا منضّدًا</button>
   </div>
   <div id="pdfStage"><img id="pdfImg" alt="صفحة الكتاب"></div>
-  <div class="pdfpager">
+  <div class="pdfpager" id="pdfPager">
     <button class="btn alt small" id="pdfPrev">‹ السابق</button>
     <span id="pdfCounter"></span>
     <button class="btn alt small" id="pdfNext">التالي ›</button>
   </div>
-  <p class="note" style="text-align:center">قرصة بإصبعين لتكبير الصفحة، واسحب لتحريكها وهي مكبّرة.</p>
 </section>
 
 <div class="scrim" id="scrim"></div>

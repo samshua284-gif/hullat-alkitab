@@ -271,8 +271,9 @@
       page: p && p.page ? Math.min(p.page, Math.max(0, (meta.pages || 1) - 1)) : 0,
       scale: 1, tx: 0, ty: 0 };
     $('pdfTitle').textContent = meta.title;
+    $('view-pdf').classList.remove('immersive');
+    syncPdfFilters();
     show('pdf');
-    measureRbar();
     loadPdfPage(pdfCur.page);
   }
   function loadPdfPage(page) {
@@ -313,15 +314,156 @@
   $('pdfOcrBtn').onclick = function () {
     if (pdfCur) convertPdfToTypeset(pdfCur);
   };
+  /* خيارات قارئ PDF كخيارات القارئ المنضّد: ليلي، أبيض وأسود، علامة، تصدير.
+     لا زر بحث: الكتاب المصوّر لا طبقة نص فيه فلا بحث وهمي. */
+  function syncPdfFilters() {
+    var img = $('pdfImg');
+    img.classList.toggle('night', settings.theme === 'night');
+    img.classList.toggle('bw', settings.colorMode === 'bw');
+    var night = settings.theme === 'night', bw = settings.colorMode === 'bw';
+    $('pdfNight').classList.toggle('on', night);
+    $('pdfNight').textContent = night ? '☀️ نهاري' : '🌙 ليلي';
+    $('pdfBW').classList.toggle('on', bw);
+    $('pdfBW').textContent = bw ? 'الأصلي' : 'أبيض وأسود';
+  }
+  $('pdfNight').onclick = function () { $('rNight').onclick.call($('rNight')); syncPdfFilters(); };
+  $('pdfBW').onclick = function () { $('rBW').onclick.call($('rBW')); syncPdfFilters(); };
+  $('pdfExport').onclick = function () {
+    if (!pdfCur) return;
+    if (!bridgeCall('sharePdf', [pdfCur.id, pdfCur.title], function (ok, msg) { toast(msg); }))
+      toast('مشاركة ملف PDF متاحة في تطبيق الهاتف');
+  };
+  $('pdfMark').onclick = function () {
+    if (!pdfCur) return;
+    var mine = bookmarks.filter(function (b) { return b.bookId === pdfCur.id; });
+    var html = '<h3>علامات «' + E.esc(pdfCur.title) + '»</h3>' +
+      '<div class="item" data-act="add">🔖 علامة عند الصفحة الحالية (' +
+      E.toArabicDigits(pdfCur.page + 1) + ')</div>';
+    mine.forEach(function (b, i) {
+      html += '<div class="item" data-mark="' + i + '">🔖 ' + E.esc(b.label) + '</div>';
+    });
+    openSheet(html, function (sheet) {
+      sheet.querySelector('[data-act="add"]').onclick = function () {
+        bookmarks.push({ bookId: pdfCur.id, page: pdfCur.page,
+          label: 'صفحة ' + E.toArabicDigits(pdfCur.page + 1),
+          ratio: pdfCur.pages ? (pdfCur.page + 1) / pdfCur.pages : 0 });
+        store.set('bookmarks', bookmarks);
+        closeSheet(); toast('حُفظت العلامة عند الصفحة ' + E.toArabicDigits(pdfCur.page + 1));
+      };
+      sheet.querySelectorAll('[data-mark]').forEach(function (it) {
+        it.onclick = function () {
+          closeSheet();
+          loadPdfPage(mine[+it.dataset.mark].page || 0);
+        };
+      });
+    });
+  };
+  /* نقرة على صفحة PDF تخفي الأشرطة، وثانية تعيدها (لا عند القرص أو السحب) */
+  var pdfTap = null;
+  $('pdfStage').addEventListener('touchstart', function (ev) {
+    pdfTap = ev.touches.length === 1
+      ? { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX, y: ev.touches[0].clientY }
+      : null;
+  }, { passive: true });
+  $('pdfStage').addEventListener('touchend', function (ev) {
+    if (!pdfTap || !pdfCur) { pdfTap = null; return; }
+    var t = ev.changedTouches && ev.changedTouches[0];
+    var dt = (ev.timeStamp || Date.now()) - pdfTap.t;
+    var moved = t ? Math.max(Math.abs(t.clientX - pdfTap.x), Math.abs(t.clientY - pdfTap.y)) : 99;
+    pdfTap = null;
+    if (dt < 350 && moved < 12 && pdfCur.scale <= 1)
+      $('view-pdf').classList.toggle('immersive');
+  });
+  /* تنظيف ناتج قراءة الصفحات المصوّرة: حذف أسطر الهراء (أرقام ورموز بلا عربية
+     كافية) حتى لا تتحول عناوين وفصولًا مشوّهة في الكتاب المنضّد */
+  function cleanOcrText(raw) {
+    var lines = String(raw || '').split('\n');
+    var kept = [];
+    var SHORT_OK = { 'و': 1, 'في': 1, 'من': 1, 'ما': 1, 'لا': 1, 'أن': 1, 'إن': 1, 'على': 1, 'إلى': 1, 'هو': 1, 'هي': 1, 'ذو': 1, 'كل': 1, 'بعد': 1 };
+    lines.forEach(function (line) {
+      var t = line.trim();
+      if (!t) { kept.push(''); return; }
+      /* كلمات فيها أرقام مختلطة بحروف: هراء قراءة، تُحذف من السطر */
+      var toks = t.split(/\s+/).filter(function (tok) {
+        return !(/[0-9٠-٩]/.test(tok) && /[ء-يٮ-ۓA-Za-z]/.test(tok)) &&
+               !/^[0-9٠-٩][0-9٠-٩.,:_-]*$/.test(tok);
+      });
+      t = toks.join(' ');
+      var arabic = (t.match(/[ء-يٮ-ۓ]/g) || []).length;
+      var letters = (t.match(/[ء-يٮ-ۓA-Za-z]/g) || []).length;
+      if (arabic < 3) return;
+      if (letters && arabic / letters < 0.6) return;
+      var words = t.split(/\s+/).filter(function (w) { return /[ء-يٮ-ۓ]/.test(w); });
+      if (words.length < 2) return;
+      /* سطر أغلب كلماته حرف أو حرفان ليست كلمات عربية قصيرة معروفة: هراء */
+      var tiny = words.filter(function (w) {
+        var bare = w.replace(/[ً-ٰٟ]/g, '').replace(/[^ء-يٮ-ۓ]/g, '');
+        return bare.length <= 2 && !SHORT_OK[bare];
+      }).length;
+      if (words.length >= 4 && tiny / words.length > 0.4) return;
+      kept.push(t.replace(/\s+/g, ' '));
+    });
+    return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  /* تحويل كتاب PDF مصوّر إلى منضّد: تنبيه صادق، تقدم حقيقي، إلغاء واستئناف */
+  var ocrConverting = null; // {id,title,pages}
+  window.HullatOcrProgress = function (payload) {
+    var data; try { data = JSON.parse(payload); } catch (e) { return; }
+    if (!ocrConverting || data.id !== ocrConverting.id) return;
+    var bar = $('ocrProgBar'), label = $('ocrProgLabel');
+    if (bar && data.pages) bar.style.width = Math.round(100 * data.done / data.pages) + '%';
+    if (label) label.textContent = 'قُرئت الصفحة ' + E.toArabicDigits(data.done) +
+      ' من ' + E.toArabicDigits(data.pages) + ' — القراءة داخل هاتفك دون اتصال';
+  };
   function convertPdfToTypeset(meta) {
-    toast('تُقرأ صفحات «' + meta.title + '» داخل هاتفك؛ قد يأخذ وقتًا بحسب عدد الصفحات');
-    if (!bridgeCall('pdfOcr', [meta.id], function (ok, payload) {
-      if (!ok) { toast(payload); return; }
-      var book = E.parseText(payload, { title: meta.title, author: 'من كتاب مصوّر' });
-      var id = addBookToLibrary(book);
-      toast('صار «' + meta.title + '» كتابًا منضّدًا في مكتبتك؛ راجعه وصحّح ما أخطأت فيه القراءة');
-      openBook(id);
+    var start = function (done, pages) {
+      var resume = done > 0 && done < pages;
+      openSheet('<h3>تحويل «' + E.esc(meta.title) + '» كتابًا منضّدًا</h3>' +
+        '<p class="note" style="padding:0">تُقرأ صفحات الكتاب كلها (' + E.toArabicDigits(pages || meta.pages || 0) +
+        ' صفحة) داخل هاتفك دون اتصال، وقد تأخذ وقتًا بحسب عددها.' +
+        (resume ? ' قُرئ منها ' + E.toArabicDigits(done) + ' صفحة سلفًا، فيُستأنف من حيث توقف.' : '') + '</p>' +
+        '<p class="note" style="padding:0">تنبيه صادق: قراءة الخطوط القديمة المشكّلة أخطاؤها كثيرة، ' +
+        'فالناتج يحتاج مراجعتك وتصحيحك في الكتاب المنضّد، ولا يغني عن النص النظيف إن وُجد.</p>' +
+        '<div class="row" style="padding:0"><button class="btn" id="ocrStart">' +
+        (resume ? 'استئناف التحويل' : 'بدء التحويل') + '</button>' +
+        '<button class="btn alt" id="ocrLater">ليس الآن</button></div>',
+        function (sheet) {
+          sheet.querySelector('#ocrLater').onclick = closeSheet;
+          sheet.querySelector('#ocrStart').onclick = function () { startPdfOcr(meta); };
+        });
+    };
+    if (!bridgeCall('pdfOcrState', [meta.id], function (ok, payload) {
+      var data = null;
+      if (ok) { try { data = JSON.parse(payload); } catch (e) { data = null; } }
+      start(data ? data.done : 0, data ? data.pages : (meta.pages || 0));
     })) toast('قراءة الصفحات متاحة في تطبيق الهاتف');
+  }
+  function startPdfOcr(meta) {
+    ocrConverting = { id: meta.id, title: meta.title, pages: meta.pages || 0 };
+    openSheet('<h3>جارٍ تحويل «' + E.esc(meta.title) + '»</h3>' +
+      '<div class="ocrprog"><i id="ocrProgBar"></i></div>' +
+      '<p class="note" id="ocrProgLabel" style="padding:0">تبدأ القراءة…</p>' +
+      '<p class="note" style="padding:0">يمكنك إلغاء التحويل أو إغلاق التطبيق؛ ما قُرئ محفوظ وتستأنف لاحقًا من حيث توقف.</p>' +
+      '<div class="row" style="padding:0"><button class="btn alt" id="ocrCancel">إلغاء التحويل</button></div>',
+      function (sheet) {
+        sheet.querySelector('#ocrCancel').onclick = function () {
+          if (window.Android && Android.pdfOcrCancel) Android.pdfOcrCancel();
+          toast('يُوقف التحويل عند نهاية الصفحة الحالية');
+        };
+      });
+    if (!bridgeCall('pdfOcr', [meta.id], function (ok, payload) {
+      ocrConverting = null;
+      closeSheet();
+      if (!ok) { toast(payload); return; }
+      var text = cleanOcrText(payload);
+      if (!text) { toast('لم يخرج نص صالح للتنضيد من هذا الكتاب'); return; }
+      var book = E.parseText(text, { title: meta.title, author: 'من كتاب مصوّر' });
+      var id = addBookToLibrary(book);
+      if (window.Android && Android.pdfOcrDone) Android.pdfOcrDone(meta.id);
+      toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك؛ راجعه وصحّح ما أخطأت فيه القراءة');
+      openBook(id);
+    })) { ocrConverting = null; closeSheet(); toast('قراءة الصفحات متاحة في تطبيق الهاتف'); }
   }
   /* قرصة تكبير صفحة PDF وسحبها وهي مكبّرة */
   function applyPdfTransform() {
@@ -552,6 +694,7 @@
     var bw = settings.colorMode === 'bw';
     $('rBW').classList.toggle('on', bw);
     $('rBW').textContent = bw ? 'الأصلي' : 'أبيض وأسود';
+    if ($('pdfNight')) syncPdfFilters();
   }
   /* لون القراءة: الأصلي كما هو، أو أبيض وأسود بلا ألوان */
   $('rBW').onclick = function () {
@@ -934,7 +1077,7 @@
     if (bridgeCall('pickImagesOcr', [], function (ok, payload) {
       if (!ok) { toast(payload); return; }
       var curText = $('mkText').value;
-      $('mkText').value = (curText ? curText + '\n\n' : '') + payload;
+      $('mkText').value = (curText ? curText + '\n\n' : '') + cleanOcrText(payload);
       toast('قُرئت الصفحات؛ راجع النص وصحّحه قبل الحفظ');
       show('make');
     })) { toast('اختر صور الصفحات؛ القراءة داخل هاتفك وقد تأخذ وقتًا'); return; }
@@ -986,6 +1129,7 @@
     store: store, toast: toast, show: show, settings: settings,
     addBookToLibrary: addBookToLibrary, openBook: openBook,
     bridgeCall: bridgeCall, textToBase64: textToBase64, saveFile: saveFile,
-    handleImported: handleImported, classifyImport: classifyImport
+    handleImported: handleImported, classifyImport: classifyImport,
+    cleanOcrText: cleanOcrText, convertPdfToTypeset: convertPdfToTypeset
   };
 })();

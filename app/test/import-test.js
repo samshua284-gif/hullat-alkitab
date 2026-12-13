@@ -24,6 +24,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     pdfPage: (id, page, width, cb) => setTimeout(() =>
       w.HullatCallback(cb, true, JSON.stringify({ page, pages: 3, img: 'data:image/jpeg;base64,AAAA' })), 5),
     pdfDelete: id => { deletedPdf = id; },
+    pdfOcrState: (id, cb) => setTimeout(() =>
+      w.HullatCallback(cb, true, JSON.stringify({ done: 0, pages: 3 })), 5),
+    pdfOcrDone: () => {},
+    sharePdf: (id, title, cb) => setTimeout(() => w.HullatCallback(cb, true, 'ok'), 5),
     pdfOcr: (id, cb) => { ocrId = id; setTimeout(() =>
       w.HullatCallback(cb, true, '## باب الأول\nنص مقروء من الصفحات المصوّرة يصلح للتنضيد والقراءة.'), 5); }
   };
@@ -72,6 +76,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   // تحويل OCR إلى كتاب منضّد
   d.getElementById('pdfOcrBtn').click();
+  await sleep(40);
+  ok(!!d.getElementById('ocrStart'), 'شاشة تنبيه التحويل ظهرت قبل البدء');
+  d.getElementById('ocrStart').click();
   await sleep(60);
   ok(ocrId === 'pdfTest1', 'زر التحويل نادى OCR على ملف الكتاب');
   ok(books().length === 2 && books()[0].html && books()[0].html.includes('باب الأول'),

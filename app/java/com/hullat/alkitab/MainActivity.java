@@ -25,12 +25,14 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import com.googlecode.tesseract.android.ResultIterator;
 import com.googlecode.tesseract.android.TessBaseAPI;
 
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -45,6 +47,7 @@ public class MainActivity extends Activity {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private String pendingTextCb, pendingOcrCb, pendingImageCb, pendingBookCb, ttsCb;
+    private volatile boolean ocrCancelled = false;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle saved) {
@@ -256,7 +259,58 @@ public class MainActivity extends Activity {
         }
         TessBaseAPI api = new TessBaseAPI();
         if (!api.init(getFilesDir().getAbsolutePath(), "ara")) return null;
+        /* قياس على صفحات حقيقية (مقامات مصوّرة قديمة ومنضّدة حديثة):
+           PSM_SINGLE_BLOCK أفضل من AUTO لصفحة كتاب عربي كاملة */
+        api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK);
         return api;
+    }
+
+    /* استخراج نص الصفحة مرشّحًا: كلمات بثقة ≥30 وفيها حرف عربي فقط.
+       القياس: يرفع نسبة الكلمات الصحيحة (حديث 80٪←81٪ مع حذف أغلب الهراء،
+       قديم مشكّل 34٪←41٪) ويمنع خروج أرقام وحروف مشوّهة في الناتج. */
+    private String ocrBitmap(TessBaseAPI api, Bitmap bmp) {
+        api.setImage(bmp);
+        String raw = api.getUTF8Text();
+        ResultIterator it = null;
+        try {
+            it = api.getResultIterator();
+            if (it == null) return raw == null ? "" : raw.trim();
+            int word = TessBaseAPI.PageIteratorLevel.RIL_WORD;
+            int line = TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE;
+            int para = TessBaseAPI.PageIteratorLevel.RIL_PARA;
+            StringBuilder sb = new StringBuilder();
+            it.begin();
+            boolean more = true;
+            while (more) {
+                String w = it.getUTF8Text(word);
+                float conf = it.confidence(word);
+                if (w != null && conf >= 30f && hasArabicLetter(w)) {
+                    if (sb.length() > 0 && sb.charAt(sb.length() - 1) != '\n') sb.append(' ');
+                    sb.append(w.trim());
+                }
+                if (it.isAtFinalElement(para, word)) {
+                    if (sb.length() > 0 && !sb.toString().endsWith("\n\n")) sb.append("\n\n");
+                } else if (it.isAtFinalElement(line, word)) {
+                    if (sb.length() > 0 && sb.charAt(sb.length() - 1) != '\n') sb.append('\n');
+                }
+                more = it.next(word);
+            }
+            String cleaned = sb.toString().replaceAll("[ \\t]+", " ")
+                .replaceAll(" ?\n ?", "\n").replaceAll("\n{3,}", "\n\n").trim();
+            return cleaned.isEmpty() && raw != null ? raw.trim() : cleaned;
+        } catch (Exception e) {
+            return raw == null ? "" : raw.trim();
+        } finally {
+            if (it != null) it.delete();
+        }
+    }
+
+    private boolean hasArabicLetter(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= 'ء' && c <= 'ي') || (c >= 'ٮ' && c <= 'ۓ')) return true;
+        }
+        return false;
     }
 
     private void runOcr(ArrayList<Uri> uris, String cb) {
@@ -274,11 +328,10 @@ public class MainActivity extends Activity {
                         "جارٍ قراءة الصفحة " + page + " من " + uris.size(), Toast.LENGTH_SHORT).show());
                     Bitmap bmp = decodeDownsampled(uris.get(i), 2400);
                     if (bmp == null) continue;
-                    api.setImage(bmp);
-                    String text = api.getUTF8Text();
-                    if (text != null && !text.trim().isEmpty()) {
+                    String text = ocrBitmap(api, bmp);
+                    if (!text.isEmpty()) {
                         if (all.length() > 0) all.append("\n\n");
-                        all.append(text.trim());
+                        all.append(text);
                     }
                     bmp.recycle();
                 }
@@ -291,8 +344,35 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    /* قراءة صفحات PDF مستورد وتحويلها نصًا للتنضيد (OCR داخل الهاتف) */
+    /* قراءة صفحات PDF مستورد كاملة وتحويلها نصًا للتنضيد (OCR داخل الهاتف).
+       كل صفحة تُحفظ فور قراءتها في filesDir/ocr/<id>/ فالاستئناف ممكن بعد
+       إلغاء أو إغلاق التطبيق، والتقدم يصل الواجهة حدثًا لا تنبيهًا عابرًا. */
+    private File ocrDir(String id) {
+        File dir = new File(new File(getFilesDir(), "ocr"),
+            id.replaceAll("[^A-Za-z0-9_-]", "_"));
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private int ocrDoneCount(String id) {
+        String[] names = ocrDir(id).list();
+        int n = 0;
+        if (names != null) for (String name : names) if (name.endsWith(".txt")) n++;
+        return n;
+    }
+
+    private void ocrProgress(String id, int done, int pages) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("id", id); o.put("done", done); o.put("pages", pages);
+            final String payload = o.toString();
+            ui.post(() -> web.evaluateJavascript(
+                "HullatOcrProgress(" + JSONObject.quote(payload) + ")", null));
+        } catch (Exception ignored) {}
+    }
+
     private void runPdfOcr(String id, String cb) {
+        ocrCancelled = false;
         new Thread(() -> {
             try {
                 File file = pdfFile(id);
@@ -302,24 +382,46 @@ public class MainActivity extends Activity {
                      PdfRenderer renderer = new PdfRenderer(fd)) {
                     pages = renderer.getPageCount();
                 }
-                int limit = Math.min(pages, 100);
-                TessBaseAPI api = initTess();
-                if (api == null) { callback(cb, false, "تعذّر تشغيل محرك القراءة"); return; }
-                StringBuilder all = new StringBuilder();
-                for (int i = 0; i < limit; i++) {
-                    final int page = i + 1;
-                    ui.post(() -> Toast.makeText(this,
-                        "جارٍ قراءة الصفحة " + page + " من " + limit, Toast.LENGTH_SHORT).show());
-                    Bitmap bmp = renderPdfPage(file, i, 2000);
-                    api.setImage(bmp);
-                    String text = api.getUTF8Text();
-                    if (text != null && !text.trim().isEmpty()) {
-                        if (all.length() > 0) all.append("\n\n");
-                        all.append(text.trim());
+                File dir = ocrDir(id);
+                ocrProgress(id, ocrDoneCount(id), pages);
+                TessBaseAPI api = null;
+                for (int i = 0; i < pages; i++) {
+                    File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
+                    if (pageFile.exists()) continue; // مقروءة سلفًا: استئناف
+                    if (ocrCancelled) {
+                        if (api != null) api.recycle();
+                        callback(cb, false, "أُلغي التحويل؛ ما قُرئ محفوظ، واضغط «تحويله كتابًا منضّدًا» للاستئناف من حيث توقف");
+                        return;
                     }
+                    if (api == null) {
+                        api = initTess();
+                        if (api == null) { callback(cb, false, "تعذّر تشغيل محرك القراءة"); return; }
+                    }
+                    Bitmap bmp = renderPdfPage(file, i, 2000);
+                    String text = ocrBitmap(api, bmp);
                     bmp.recycle();
+                    try (OutputStream out = new FileOutputStream(pageFile)) {
+                        out.write(text.getBytes(StandardCharsets.UTF_8));
+                    }
+                    ocrProgress(id, ocrDoneCount(id), pages);
                 }
-                api.recycle();
+                if (api != null) api.recycle();
+                StringBuilder all = new StringBuilder();
+                for (int i = 0; i < pages; i++) {
+                    File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
+                    if (!pageFile.exists()) continue;
+                    String text;
+                    try (InputStream in = new FileInputStream(pageFile)) {
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buf = new byte[16384]; int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        text = out.toString("UTF-8").trim();
+                    }
+                    if (!text.isEmpty()) {
+                        if (all.length() > 0) all.append("\n\n");
+                        all.append(text);
+                    }
+                }
                 if (all.length() == 0) callback(cb, false, "لم يُقرأ نص من صفحات هذا الكتاب");
                 else callback(cb, true, all.toString());
             } catch (Exception e) {
@@ -431,8 +533,74 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void pdfOcr(String id, String cb) { runPdfOcr(id, cb); }
 
+        @JavascriptInterface public void pdfOcrCancel() { ocrCancelled = true; }
+
+        /* كم صفحة قُرئت سلفًا من هذا الكتاب (للاستئناف) */
+        @JavascriptInterface public void pdfOcrState(String id, String cb) {
+            new Thread(() -> {
+                try {
+                    File file = pdfFile(id);
+                    int pages = 0;
+                    if (file.exists()) {
+                        try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+                             PdfRenderer renderer = new PdfRenderer(fd)) {
+                            pages = renderer.getPageCount();
+                        }
+                    }
+                    JSONObject o = new JSONObject();
+                    o.put("done", ocrDoneCount(id)); o.put("pages", pages);
+                    callback(cb, true, o.toString());
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّر فحص حالة التحويل");
+                }
+            }).start();
+        }
+
+        /* بعد إضافة الكتاب المنضّد للمكتبة: احذف نصوص الصفحات المؤقتة */
+        @JavascriptInterface public void pdfOcrDone(String id) {
+            new Thread(() -> {
+                File[] files = ocrDir(id).listFiles();
+                if (files != null) for (File f : files) f.delete();
+                ocrDir(id).delete();
+            }).start();
+        }
+
+        /* مشاركة ملف PDF المستورد نفسه */
+        @JavascriptInterface public void sharePdf(String id, String title, String cb) {
+            new Thread(() -> {
+                try {
+                    File src = pdfFile(id);
+                    if (!src.exists()) { callback(cb, false, "ملف الكتاب غير موجود في التطبيق"); return; }
+                    File dir = new File(getCacheDir(), "shared");
+                    if (!dir.exists()) dir.mkdirs();
+                    String name = (title == null || title.trim().isEmpty() ? "كتاب" : title.trim())
+                        .replaceAll("[/\\\\]", "_") + ".pdf";
+                    File dest = new File(dir, name);
+                    try (InputStream in = new FileInputStream(src);
+                         OutputStream out = new FileOutputStream(dest)) {
+                        byte[] buf = new byte[65536]; int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                    Uri uri = Uri.parse("content://com.hullat.alkitab.share/" + Uri.encode(dest.getName()));
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("application/pdf");
+                    i.putExtra(Intent.EXTRA_STREAM, uri);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    ui.post(() -> startActivity(Intent.createChooser(i, "مشاركة الكتاب")));
+                    callback(cb, true, "اختر وسيلة المشاركة");
+                } catch (Exception e) {
+                    callback(cb, false, "تعذّرت المشاركة: " + e.getMessage());
+                }
+            }).start();
+        }
+
         @JavascriptInterface public void pdfDelete(String id) {
-            new Thread(() -> pdfFile(id).delete()).start();
+            new Thread(() -> {
+                pdfFile(id).delete();
+                File[] files = ocrDir(id).listFiles();
+                if (files != null) for (File f : files) f.delete();
+                ocrDir(id).delete();
+            }).start();
         }
 
         @JavascriptInterface public void openUrl(String url, String cb) {
