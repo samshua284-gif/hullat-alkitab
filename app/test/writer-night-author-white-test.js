@@ -1,7 +1,9 @@
-/* اختبار 1.32: اسم الكاتب أبيض فقط في الوضع الليلي — لقطة Hilal
-   غلاف كتابه ليلًا و«هلال الدرعي» حمراء، فطلب الاسم أبيض فقط
-   ليلًا و«العنوان» والعنوان و«من تأليف الكاتب» ذهبية كما هي،
-   والنهاري وPDF بألوانه كما اختارها. */
+/* اختبار 1.33 تصحيح فهم 1.32 بأمر Hilal: «اقصد العنوان باللون
+   الأبيض والاسم لايتغير كما الوضع النهاري» — كلمة «العنوان» بيضاء
+   ليلًا على الغلاف واسم الكاتب يبقى بلونه النهاري الأحمر، وعنوان
+   الكتاب و«من تأليف الكاتب» ذهبيان كما هما. وأيضًا صفحته الداخلية
+   لم يكن يتغير فيها شيء ليلًا ونهارًا، فصارت ليلًا بخلفية داكنة
+   ونص واضح، والنهاري وPDF بألوانه كما اختارها. */
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require(process.env.HOME + '/workspace/hullat-alkitab-app/deps/node_modules/jsdom');
@@ -60,16 +62,31 @@ function boot(mem) {
      col(author) === 'rgb(204, 0, 0)',
      'نهارًا: «العنوان» زيتونية والعنوان والاسم بلونيهما كما اختارهما');
 
+  const sec = d.querySelector('#bookBody section.writer-chapter');
+  const wpage = sec.closest('.wpage');
+  const bg = el => w.getComputedStyle(el).backgroundColor;
+  ok(bg(wpage) === 'rgb(251, 243, 223)' &&
+     col('#bookBody section.writer-chapter p') === 'rgb(0, 0, 255)',
+     'نهارًا: الصفحة الداخلية بخلفيتها الفاتحة ونصها الأزرق كما اختارهما');
+
   d.getElementById('rNight').click(); await sleep(30);
-  ok(col(author) === 'rgb(255, 255, 255)',
-     'ليلًا: اسم الكاتب أبيض فقط (1.32)');
-  ok(col(label) === 'rgb(233, 199, 102)' && col(title) === 'rgb(233, 199, 102)' &&
-     col(kicker) === 'rgb(233, 199, 102)',
-     'ليلًا: «العنوان» والعنوان و«من تأليف الكاتب» ذهبية كما في لقطته');
+  ok(col(label) === 'rgb(255, 255, 255)',
+     'ليلًا: كلمة «العنوان» باللون الأبيض (1.33)');
+  ok(col(author) === 'rgb(204, 0, 0)',
+     'ليلًا: اسم الكاتب لا يتغير عن النهاري، يبقى أحمر كما اختاره');
+  ok(col(title) === 'rgb(233, 199, 102)' && col(kicker) === 'rgb(233, 199, 102)',
+     'ليلًا: عنوان الكتاب و«من تأليف الكاتب» ذهبيان كما هما');
+  ok(bg(wpage) === 'rgb(16, 19, 28)' &&
+     col('#bookBody section.writer-chapter p') === 'rgb(232, 228, 216)' &&
+     col('#bookBody section.writer-chapter h2.ch.ptitle') === 'rgb(233, 199, 102)',
+     'ليلًا: الصفحة الداخلية خلفية داكنة ونص واضح وعنوانها ذهبي');
 
   d.getElementById('rNight').click(); await sleep(30);
   ok(col(author) === 'rgb(204, 0, 0)' && col(label) === 'rgb(107, 124, 46)',
      'عودة للنهاري: الاسم أحمر و«العنوان» زيتونية كما كانا');
+  ok(bg(wpage) === 'rgb(251, 243, 223)' &&
+     col('#bookBody section.writer-chapter p') === 'rgb(0, 0, 255)',
+     'عودة للنهاري: الصفحة الداخلية بخلفيتها ونصها كما اختارهما');
 
   console.log(fail ? ('FAILURES: ' + fail) : 'ALL PASS');
   process.exit(fail ? 1 : 0);

@@ -1176,12 +1176,12 @@
       'border-top:1px solid ' + t.gold + '}' +
       '#bookBody ul.toc,#bookBody .toc ol{padding:0;margin:0 0 2rem}' +
       '#bookBody .orn,#bookBody .num,#bookBody .kicker,#bookBody .cover-label{color:' + t.gold + ' !important}' +
-      '#bookBody img{max-width:100%}' + writerOverride();
+      '#bookBody img{max-width:100%}' + writerOverride(t);
   }
   /* كتاب الكاتب في القارئ: لون صفحته وحجمها وخطها كما اختارها،
      لا يستبدلها قالب القراءة، ولا حرف أول مميز. الليلي والأبيض
      والأسود اختيار صريح منه فيبقيان قادرين على قلب الألوان */
-  function writerOverride() {
+  function writerOverride(t) {
     if (!cur || !cur.html) return '';
     var isWriter = cur.html.indexOf('writer-chapter') >= 0 ||
       cur.html.indexOf('من تأليف الكاتب') >= 0;
@@ -1189,18 +1189,39 @@
     var css = '#bookBody p.first::first-letter{font-size:inherit !important;' +
       'color:inherit !important;font-weight:inherit !important}';
     if (settings.readTheme === 'night' || settings.colorMode === 'bw') {
-      var nightCss = css + '#bookBody section.writer-chapter{background:transparent !important;' +
-        'color:inherit !important}';
-      /* الوضع الليلي (1.32): اسم الكاتب على الغلاف أبيض فقط،
-         و«العنوان» وعنوان الكتاب و«من تأليف الكاتب» تبقى ذهبية
-         كما في لقطة Hilal؛ والنهاري يعيد كلًّا بلونه كما اختاره،
-         وPDF بألوانه النهارية. الأبيض والأسود اختيار صريح يبقى غالبًا */
+      /* الصفحة الداخلية ليلًا (1.33): كانت لا يتغير فيها شيء كما
+         في لقطة Hilal الثانية — خلفية الصفحة النهارية مضمّنة على
+         غلاف الصفحة .wpage ولون متنها ثابت بمتغير صفحتها، فلا
+         يمسّهما قالب القراءة. الآن خلفية داكنة ونص واضح مقروء
+         ليلًا بقوة تتغلب على المضمّن، والنهاري وPDF بألوانه كما
+         اختارها. الأبيض والأسود اختيار صريح فيأخذ لوحته هو */
+      var nightCss = css +
+        '#bookBody .wpage{background:' + t.page + ' !important}' +
+        '#bookBody section.writer-chapter{background:transparent !important;' +
+        'color:' + t.ink + ' !important}' +
+        '#bookBody section.writer-chapter p,#bookBody section.writer-chapter .verse,' +
+        '#bookBody section.writer-chapter figcaption,' +
+        '#bookBody section.writer-chapter .isnad{color:' + t.ink + ' !important}' +
+        '#bookBody section.writer-chapter h2.ch.ptitle{color:' + t.accent +
+        ' !important;font-size:var(--pts) !important}' +
+        '#bookBody section.writer-chapter h2.ch{color:' + t.accent + ' !important}' +
+        '#bookBody section.writer-chapter .end,#bookBody section.writer-chapter .orn' +
+        '{color:' + t.gold + ' !important}' +
+        '#bookBody .wpage-num{color:' + t.muted + ' !important}' +
+        '#bookBody .toc a.toc-ptitle{color:' + t.accent + ' !important}';
+      /* الوضع الليلي على الغلاف (1.33 تصحيح فهم 1.32): كلمة
+         «العنوان» باللون الأبيض، واسم الكاتب لا يتغير لونه عن
+         الوضع النهاري فيبقى بلونه الذي اختاره، وعنوان الكتاب
+         و«من تأليف الكاتب» ذهبيان كما هما ليلًا */
       if (settings.readTheme === 'night' && settings.colorMode !== 'bw')
-        nightCss += '#bookBody .cover .cover-label,#bookBody .cover h1,' +
-          '#bookBody .cover .kicker{color:#e9c766 !important}' +
-          '#bookBody .cover .author{color:#ffffff !important}' +
+        nightCss += '#bookBody .cover .cover-label{color:#ffffff !important}' +
+          '#bookBody .cover h1,#bookBody .cover .kicker{color:#e9c766 !important}' +
           '#bookBody .cover h1.wtitle{font-size:var(--wts) !important}' +
-          '#bookBody .cover .author.wauthor{font-size:var(--was) !important}';
+          '#bookBody .cover .author.wauthor{color:var(--wac) !important;' +
+          'font-size:var(--was) !important}';
+      else
+        nightCss += '#bookBody .cover .cover-label,#bookBody .cover .author' +
+          '{color:' + t.ink + ' !important}';
       return nightCss;
     }
     /* عنوان الكتاب واسم الكاتب وعنوان الصفحة كلٌّ بلونه وحجمه
