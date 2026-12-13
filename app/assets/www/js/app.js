@@ -40,6 +40,7 @@
   var progress = store.get('progress', {});     // id -> {ratio, chapter, ts}
   var bookmarks = store.get('bookmarks', []);   // [{bookId,chapter,label,ratio}]
   var overrides = store.get('overrides', {});   // id -> html مصحّح
+  var customTitles = store.get('customTitles', {}); // id -> اسم اختاره في مكتبته (1.21)
 
   var BUNDLED = [
     { id: 'maqamat', title: 'مقامات بديع الزمان الهمذاني', author: 'أبو الفضل الهمذاني', meta: '51 مقامة · 170 صفحة', asset: 'books/maqamat.html', cls: 'c1', cover: 'مقامات<br>الهمذاني' },
@@ -134,14 +135,23 @@
 
   /* ---------- المكتبة ---------- */
   function allBooks() {
-    return BUNDLED.concat(userBooks.map(function (b, i) {
+    /* الاسم الذي اختاره في مكتبته (1.21) يظهر في البطاقة و«أكمل
+       قراءتك» والقارئ، ولا يمسّ مسودة الكاتب ولا أصل الكتاب */
+    var bundled = BUNDLED.map(function (b) {
+      var t = customTitles[b.id] || b.title;
+      return { id: b.id, title: t, author: b.author, meta: b.meta, asset: b.asset,
+        cls: b.cls,
+        cover: customTitles[b.id] ? t.split(' ').slice(0, 2).map(E.esc).join('<br>') : b.cover };
+    });
+    return bundled.concat(userBooks.map(function (b, i) {
+      var t = customTitles[b.id] || b.title;
       if (b.kind === 'pdf') return {
-        id: b.id, title: b.title, author: b.author || 'كتاب مستورد',
+        id: b.id, title: t, author: b.author || 'كتاب مستورد',
         meta: 'PDF · ' + E.toArabicDigits(b.pages || 0) + ' صفحة', cls: 'cpdf',
-        cover: '📕<br>' + b.title.split(' ').slice(0, 2).map(E.esc).join('<br>'),
+        cover: '📕<br>' + t.split(' ').slice(0, 2).map(E.esc).join('<br>'),
         user: true, kind: 'pdf', pages: b.pages
       };
-      return { id: b.id, title: b.title, author: b.author || '', meta: 'من مكتبتي', cls: 'c' + (3 + (i % 4)), cover: b.title.split(' ').slice(0, 2).map(E.esc).join('<br>'), user: true };
+      return { id: b.id, title: t, author: b.author || '', meta: 'من مكتبتي', cls: 'c' + (3 + (i % 4)), cover: t.split(' ').slice(0, 2).map(E.esc).join('<br>'), user: true };
     }));
   }
   function renderLibrary(filter) {
@@ -185,6 +195,7 @@
   function bookMenu(b) {
     var items = '<h3>' + E.esc(b.title) + '</h3>' +
       '<div class="item" data-act="open">فتح الكتاب</div>' +
+      '<div class="item" data-act="rename">✏️ تغيير الاسم</div>' +
       '<div class="item" data-act="marks">🔖 علاماتي في هذا الكتاب (' +
         E.toArabicDigits(bookmarks.filter(function (m) { return m.bookId === b.id; }).length) + ')</div>' +
       (b.kind === 'pdf' ? '<div class="item" data-act="ocr">قراءة صفحاته وتحويلها كتابًا منضّدًا</div>' :
@@ -194,6 +205,7 @@
     openSheet(items, function (sheet) {
       sheet.querySelectorAll('.item').forEach(function (it) {
         it.onclick = function () {
+          if (it.dataset.act === 'rename') { renameBook(b); return; }
           closeSheet();
           if (it.dataset.act === 'open') openBook(b.id);
           if (it.dataset.act === 'marks') openBookmarks(b, null);
@@ -209,6 +221,36 @@
       });
     });
   }
+  /* تغيير اسم الكتاب في مكتبته (1.21): حقل فيه الاسم الحالي،
+     والحفظ يثبّته فورًا ويبقى بعد إغلاق التطبيق وفتحه، ويظهر في
+     البطاقة و«أكمل قراءتك» والقارئ. كتاب الكاتب: مسودته لا تُمسّ،
+     واسم فارغ لا يُحفظ. */
+  function renameBook(b) {
+    openSheet('<h3>✏️ تغيير الاسم</h3>' +
+      '<input type="text" id="renameInput" style="width:100%;margin:0;box-sizing:border-box" ' +
+      'placeholder="اسم الكتاب في مكتبتك">' +
+      '<div class="row" style="padding:12px 0 0"><button class="btn" id="renameSave">حفظ الاسم</button>' +
+      '<button class="btn alt" id="renameCancel">إلغاء</button></div>',
+      function (sheet) {
+        var inp = sheet.querySelector('#renameInput');
+        inp.value = b.title;
+        try { inp.focus(); inp.select(); } catch (e) {}
+        sheet.querySelector('#renameCancel').onclick = closeSheet;
+        function save() {
+          var name = inp.value.trim();
+          if (!name) { toast('الاسم فارغ؛ اكتب اسمًا ثم احفظ'); inp.focus(); return; }
+          customTitles[b.id] = name;
+          store.set('customTitles', customTitles);
+          var ub = userBooks.filter(function (x) { return x.id === b.id; })[0];
+          if (ub) { ub.title = name; store.set('books', userBooks); }
+          closeSheet();
+          renderLibrary($('libSearch').value.trim());
+          toast('حُفظ الاسم الجديد: ' + name);
+        }
+        sheet.querySelector('#renameSave').onclick = save;
+        inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') save(); });
+      });
+  }
   function confirmDeleteBook(b) {
     openSheet('<h3>حذف «' + E.esc(b.title) + '»؟</h3>' +
       '<p class="note" style="padding:0">سيُحذف من مكتبتك' +
@@ -223,6 +265,7 @@
           store.set('books', userBooks);
           delete progress[b.id]; store.set('progress', progress);
           delete overrides[b.id]; store.set('overrides', overrides);
+          delete customTitles[b.id]; store.set('customTitles', customTitles);
           bookmarks = bookmarks.filter(function (m) { return m.bookId !== b.id; });
           store.set('bookmarks', bookmarks);
           if (b.kind === 'pdf' && window.Android && Android.pdfDelete) Android.pdfDelete(b.id);
