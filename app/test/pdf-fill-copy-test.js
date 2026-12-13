@@ -103,7 +103,7 @@ const drag = (w, stage, dx) => {
   const ta = d.getElementById('copyPageText');
   ok(!!ta && ta.value.includes('الحمد لله على عباده الذين اصطفى'),
      'ورقة نسخ نص الصفحة تعرض النص المقروء');
-  ok(d.getElementById('sheet').textContent.includes('قد تخطئ في الخط القديم'),
+  ok(d.getElementById('sheet').textContent.includes('قد تخطئ في كلمات من الخط القديم'),
      'تنبيه صادق عن أخطاء قراءة الخط القديم');
   d.getElementById('copyPageAll').click(); await sleep(30);
   ok(calls.copied && calls.copied.includes('فإن من مكر الشيطان'),

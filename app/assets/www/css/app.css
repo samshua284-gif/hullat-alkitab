@@ -126,7 +126,7 @@ input[type=range]{width:calc(100% - 32px);margin:6px 16px;accent-color:var(--acc
    والتكبير والتصغير بالقرصة فوق حجمها الطبيعي */
 #pdfImg{position:absolute;top:0;left:0;display:block;transform-origin:center center;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.copytext{width:100%;margin:0;height:44vh;line-height:2.0}
+.copytext{width:100%;margin:0;height:58vh;line-height:2.0}
 #pdfImg.night{filter:invert(.92) hue-rotate(180deg) brightness(.92)}
 #pdfImg.bw{filter:grayscale(1) contrast(1.08)}
 #pdfImg.night.bw{filter:invert(.92) grayscale(1) brightness(.92)}

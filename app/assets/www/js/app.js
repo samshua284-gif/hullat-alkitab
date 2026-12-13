@@ -433,7 +433,8 @@
         E.esc(payload) + '</p>'); return; }
       var parsed = parseOcrPayload(payload);
       var corrected = correctOcrText(parsed.text, parsed.low);
-      var text = cleanOcrText(corrected.text).trim();
+      /* نسخ النص: الجمل متصلة كما في الأصل لا مكسّرة بفواصل أسطر الصفحة */
+      var text = reflowOcrText(cleanOcrText(corrected.text)).trim();
       if (!text) {
         openSheet('<h3>نص الصفحة ' + E.toArabicDigits(page + 1) + '</h3>' +
           '<p class="note" style="padding:0">لم تُقرأ كلمات عربية صالحة من هذه الصفحة؛ ' +
@@ -441,8 +442,10 @@
         return;
       }
       openSheet('<h3>نص الصفحة ' + E.toArabicDigits(page + 1) + ' — «' + E.esc(meta.title) + '»</h3>' +
-        '<p class="note" style="padding:0">تنبيه صادق: هذه قراءة آلية داخل هاتفك، ' +
-        'وقد تخطئ في الخط القديم المشكّل؛ راجعها قبل الاعتماد عليها. ' +
+        '<p class="note" style="padding:0">نص الصفحة كاملًا من أولها (' +
+        E.toArabicDigits(text.split(/\s+/).filter(Boolean).length) + ' كلمة). ' +
+        'تنبيه صادق: هذه قراءة آلية داخل هاتفك، ' +
+        'وقد تخطئ في كلمات من الخط القديم المشكّل؛ راجعها قبل الاعتماد عليها. ' +
         'حدّد ما تريد بالضغط المطوّل أو انسخ الكل.</p>' +
         '<textarea class="copytext" id="copyPageText" readonly></textarea>' +
         '<div class="row" style="padding:0">' +
@@ -451,6 +454,10 @@
         function (sheet) {
           var ta = sheet.querySelector('#copyPageText');
           ta.value = text;
+          /* العرض من أول النص لا من وسطه: وضع القيمة يمرّر المربع لنهايته
+             فيبدو نصف الصفحة مفقودًا (لقطة Hilal صفحة 31، نفس عيب 1.7) */
+          ta.scrollTop = 0;
+          try { ta.setSelectionRange(0, 0); } catch (e) {}
           sheet.querySelector('#copyPageAll').onclick = function () {
             var done = function () { toast('نُسخ نص الصفحة؛ الصقه حيث تريد'); };
             if (bridgeCall('copyText', [text], function (ok2) {
@@ -569,6 +576,27 @@
     return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
+
+  /* وصل أسطر الفقرة الواحدة في جمل متصلة كما في الأصل لنسخ النص:
+     فواصل أسطر الصفحة المطبوعة ليست فواصل جمل، وبقاؤها يكسّر الجملة
+     الواحدة أسطرًا قصيرة (شكوى Hilal: «لاتخرج الكلمات والجمل متطابقة
+     مع النص الاصلي»). فواصل الفقرات والعناوين (##) تبقى كما هي. */
+  function reflowOcrText(raw) {
+    return String(raw || '').split(/\n{2,}/).map(function (para) {
+      var out = [], lastWasHeading = true;
+      para.split('\n').forEach(function (line) {
+        var t = line.trim();
+        if (!t) return;
+        if (/^##\s/.test(t)) {
+          out.push(t.replace(/^##\s*/, '')); lastWasHeading = true; return;
+        }
+        if (out.length && !lastWasHeading) out[out.length - 1] += ' ' + t;
+        else out.push(t);
+        lastWasHeading = false;
+      });
+      return out.join('\n');
+    }).filter(Boolean).join('\n\n').trim();
+  }
 
   /* ---------- مصحّح معجمي ومراجعة الكلمات منخفضة الثقة ----------
      القياس على صفحات قديمة حقيقية: تصحيح كلمة منخفضة الثقة (<70) غير موجودة
@@ -1525,7 +1553,8 @@
     addBookToLibrary: addBookToLibrary, openBook: openBook,
     bridgeCall: bridgeCall, textToBase64: textToBase64, saveFile: saveFile,
     handleImported: handleImported, classifyImport: classifyImport,
-    cleanOcrText: cleanOcrText, convertPdfToTypeset: convertPdfToTypeset,
+    cleanOcrText: cleanOcrText, reflowOcrText: reflowOcrText,
+    convertPdfToTypeset: convertPdfToTypeset,
     correctOcrText: correctOcrText, parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates,
     updateMkCount: updateMkCount, setMkText: setMkText,
     layoutPdfImg: layoutPdfImg, getPdfCur: function () { return pdfCur; }
