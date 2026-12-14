@@ -752,7 +752,7 @@
     }
     if (pdfSwipe.dragging) {
       if (ev.cancelable) ev.preventDefault();
-      var dir = dx < 0 ? 1 : -1;
+      var dir = dx > 0 ? 1 : -1;
       if (dir !== pdfSwipe.dir) { pdfSwipe.dir = dir; showPdfNeighbor(dir); }
       pdfSwipe.dx = dx;
       /* الصفحة تتبع الإصبع لحظة بلحظة والمجاورة تنزلق معها */
@@ -769,7 +769,7 @@
     var sw = pdfSwipe;
     pdfSwipe = null;
     if (sw.dragging && sw.scale <= 1) {
-      var dir = dx < 0 ? 1 : -1;
+      var dir = dx > 0 ? 1 : -1;
       /* سرعة الإفلات من آخر نقاط اللمس: تمريرة سريعة قصيرة تقلّب أيضًا */
       var pts = sw.pts, vx = 0;
       if (pts.length > 1) {
@@ -1415,6 +1415,12 @@
     if (isWriterBook()) return true;
     return /<body[^>]*data-reader-paged=["']1["']/i.test(cur.html || '');
   }
+  function pagedDirection(dx) {
+    /* الكتب المستوردة تحتفظ باتجاهها الأصلي؛ RTL الجديد للكتب
+       المنضّدة من ويكي مصدر أو OCR فقط. */
+    var rtl = !!(cur && /data-reader-paged=["']1["']/.test(cur.html || ''));
+    return (rtl ? dx < 0 : dx > 0) ? 1 : -1;
+  }
   function setupPagedReader() {
     paged = null;
     $('bookBody').classList.remove('paged');
@@ -1690,7 +1696,7 @@
       pagedSwipe.dragging = true;
     if (pagedSwipe.dragging) {
       if (ev.cancelable) ev.preventDefault();
-      var dir = dx < 0 ? 1 : -1; /* العربية: السحب لليسار التالية، ولليمين السابقة */
+      var dir = dx > 0 ? 1 : -1; /* العربية: السحب لليسار التالية، ولليمين السابقة */
       if (dir !== pagedSwipe.dir) { pagedSwipe.dir = dir; showPagedNeighbor(dir); }
       pagedSwipe.dx = dx;
       dragPaged(dx, dir);
@@ -1713,7 +1719,7 @@
       return;
     }
     suppressClickUntil = Date.now() + 500;
-    var dir = dx < 0 ? 1 : -1;
+    var dir = dx > 0 ? 1 : -1;
     var pts = sw.pts, vx = 0;
     if (pts.length > 1) {
       var a = pts[0], b = pts[pts.length - 1];
