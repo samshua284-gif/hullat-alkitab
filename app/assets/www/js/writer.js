@@ -71,6 +71,7 @@
     if (!cur) return;
     ensureTitleStyles(cur); /* مسودة قديمة: الافتراضي مظهرها الحالي */
     pageIdx = 0;
+    $('wrScope').value = 'page'; /* الافتراضي عند فتح المسودة: الصفحة الحالية فقط */
     $('wrEditor').style.display = 'block';
     $('wrTitle').value = cur.title; $('wrAuthor').value = cur.author;
     renderTitleStyles();
@@ -122,9 +123,16 @@
   }
   function applyPageTitleStyleChange() {
     if (!cur) return;
-    cur.pages[pageIdx].titleStyle = {
+    var ts = {
       color: $('wrPageTitleColor').value, size: +$('wrPageTitleSize').value
     };
+    if ($('wrScope').value === 'book') {
+      /* «الكتاب كله» يشمل عنوان كل صفحة (1.39): كان تغييره يمسّ
+         الحالية وحدها مهما كان الاختيار، من أي صفحة غيّرت */
+      cur.pages.forEach(function (pg) { pg.titleStyle = Object.assign({}, ts); });
+    } else {
+      cur.pages[pageIdx].titleStyle = ts;
+    }
     renderPageTitleStyle();
     syncFromForm(); cur.updated = Date.now(); persist();
     $('wrSaved').textContent = 'حُفظت المسودة تلقائيًا في هاتفك ✓';
@@ -206,7 +214,9 @@
     $('wrColor').value = st.color;
     $('wrBg').value = st.bg;
     renderImages(null);
-    $('wrScope').value = 'page'; /* الافتراضي دائمًا: الصفحة الحالية فقط */
+    /* النطاق لا يُصفَّر عند الانتقال بين الصفحات (1.39): كان يعود
+       «هذه الصفحة فقط» صامتًا، فمن اختار «الكتاب كله» ثم انتقل
+       للثانية وغيّر لم يجد أثرًا على بقية الكتاب (شكوى Hilal) */
     $('wrPrev').disabled = pageIdx === 0;
     $('wrNext').disabled = pageIdx === cur.pages.length - 1;
   }
@@ -297,7 +307,15 @@
   $('wrScope').addEventListener('change', function () {
     if (!cur || $('wrScope').value !== 'book') return;
     applyStyleChange();
-    A.toast('طُبّق لون هذه الصفحة وحجم خطها على الكتاب كله');
+    /* وعنوان الصفحة الحالية بلونه وحجمه على عناوين الصفحات كلها،
+       وعنوان الكتاب واسم الكاتب على الغلاف أصلًا للكتاب كله */
+    var p = cur.pages[pageIdx];
+    if (p.titleStyle) {
+      var ts = Object.assign({}, p.titleStyle);
+      cur.pages.forEach(function (pg) { pg.titleStyle = Object.assign({}, ts); });
+      cur.updated = Date.now(); persist();
+    }
+    A.toast('طُبّق لون هذه الصفحة وعنوانها وحجم خطها على الكتاب كله');
   });
 
   /* التنضيد: كل صفحة فصل بعنوانها، بأنماط الكاتب */

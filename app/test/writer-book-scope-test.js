@@ -78,8 +78,10 @@ function boot(mem) {
   d.getElementById('wrPrev').click();
   ok(ed.style.color === 'rgb(0, 128, 0)' && ed.style.fontSize === '24px',
      'الأولى في المحرر خضراء بحجم ٢٤');
-  ok(d.getElementById('wrScope').value === 'page',
-     'عند الانتقال لصفحة يعود الافتراضي لهذه الصفحة فقط');
+  ok(d.getElementById('wrScope').value === 'book',
+     'النطاق باقٍ «الكتاب كله» عند الانتقال (1.39)');
+  d.getElementById('wrScope').value = 'page';
+  ev(d.getElementById('wrScope'), 'change');
   d.getElementById('wrColor').value = '#800080';
   ev(d.getElementById('wrColor'), 'input');
   ok(pages()[0].style.color === '#800080' && pages()[1].style.color === '#008000',

@@ -54,7 +54,7 @@ const savedPages = mem => JSON.parse(mem['hullat.drafts'])[0].pages;
 
   // الثانية: أزرق صغير بخط آخر — دون مساس بالأولى
   d.getElementById('wrAddPage').click();
-  ok(d.getElementById('wrScope').value === 'page', 'عند الانتقال لصفحة يعود الافتراضي للصفحة فقط');
+  ok(d.getElementById('wrScope').value === 'page', 'النطاق كما اختاره لا يُصفَّر عند الانتقال (1.39)');
   ed.innerHTML = 'صفحة زرقاء صغيرة.';
   ed.dispatchEvent(new w.Event('input', { bubbles: true }));
   setStyle(w, d, 'sans-serif', 16, '#0000aa', '#ddeeff');
