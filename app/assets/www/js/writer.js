@@ -347,6 +347,53 @@
     A.toast('طُبّق لون هذه الصفحة وعنوانها وحجم خطها على الكتاب كله');
   });
 
+  /* إعادة ضبط الأنماط: لا تمسّ النصوص أو الصور أو ترتيب الصفحات. */
+  function defaultPageTitleStyle() {
+    return { color: DEFAULT_STYLE.color, size: DEFAULT_PAGE_TITLE_SIZE };
+  }
+  function resetCurrentPageStyles() {
+    if (!cur) return;
+    syncFromForm();
+    cur.pages[pageIdx].style = Object.assign({}, DEFAULT_STYLE);
+    cur.pages[pageIdx].titleStyle = defaultPageTitleStyle();
+    cur.updated = Date.now(); persist(); renderPage();
+    $('wrSaved').textContent = 'أُعيدت أنماط هذه الصفحة إلى الافتراضي ✓';
+  }
+  function resetBookPageStyles() {
+    if (!cur) return;
+    syncFromForm();
+    cur.style = Object.assign({}, DEFAULT_STYLE);
+    cur.pages.forEach(function (pg) {
+      pg.style = Object.assign({}, DEFAULT_STYLE);
+      pg.titleStyle = defaultPageTitleStyle();
+    });
+    cur.updated = Date.now(); persist(); renderTitleStyles(); renderPage();
+    $('wrSaved').textContent = 'أُعيدت أنماط صفحات الكتاب كلها إلى الافتراضي ✓';
+  }
+  function resetAllDefaultStyles() {
+    if (!cur) return;
+    syncFromForm();
+    cur.style = Object.assign({}, DEFAULT_STYLE);
+    cur.pages.forEach(function (pg) {
+      pg.style = Object.assign({}, DEFAULT_STYLE);
+      pg.titleStyle = defaultPageTitleStyle();
+    });
+    cur.titleStyle = Object.assign({}, DEFAULT_TITLE_STYLE);
+    cur.authorStyle = Object.assign({}, DEFAULT_AUTHOR_STYLE);
+    renderTitleStyles(); renderPage();
+    cur.updated = Date.now(); persist();
+    $('wrSaved').textContent = 'أُعيدت جميع إعدادات الخط والألوان إلى القيم الافتراضية ✓';
+  }
+  $('wrResetPage').onclick = function () {
+    if (confirm('إعادة الخط والألوان وعنوان هذه الصفحة فقط إلى الإعدادات الافتراضية؟')) resetCurrentPageStyles();
+  };
+  $('wrResetBook').onclick = function () {
+    if (confirm('إعادة أنماط المتن وعناوين الصفحات في الكتاب كله إلى الإعدادات الافتراضية؟')) resetBookPageStyles();
+  };
+  $('wrResetAll').onclick = function () {
+    if (confirm('إعادة جميع إعدادات الخط والألوان، بما فيها عنوان الكتاب واسم الكاتب، إلى القيم الافتراضية؟')) resetAllDefaultStyles();
+  };
+
   /* التنضيد: كل صفحة فصل بعنوانها، بأنماط الكاتب */
   function draftToBook() {
     syncFromForm();
