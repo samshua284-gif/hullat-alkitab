@@ -1122,7 +1122,7 @@
         var W = pdfCur.stageW || window.innerWidth || 400;
         var n = $('pdfImgNext');
         n.style.transition = 'none';
-        n.style.transform = 'translate(' + (pdfTouch.overX - dir * W) + 'px,0)';
+        n.style.transform = 'translate(' + (pdfTouch.overX + dir * W) + 'px,0)';
       } else if (pdfNeighbor) hidePdfNeighbor();
     }
   }, { passive: false });
@@ -1416,9 +1416,7 @@
     return /<body[^>]*data-reader-paged=["']1["']/i.test(cur.html || '');
   }
   function pagedDirection(dx) {
-    /* الكتب المستوردة تحتفظ باتجاهها الأصلي؛ RTL الجديد للكتب
-       المنضّدة من ويكي مصدر أو OCR فقط. */
-    var rtl = true; /* كل الكتب ذات التقليب الأفقي تتبع ترتيب القراءة العربي */
+    /* السحب لليسار ينقل إلى الصفحة التالية في جميع الكتب الأفقية. */
     return dx < 0 ? 1 : -1;
   }
   function setupPagedReader() {
@@ -1696,7 +1694,7 @@
       pagedSwipe.dragging = true;
     if (pagedSwipe.dragging) {
       if (ev.cancelable) ev.preventDefault();
-      var dir = dx < 0 ? 1 : -1; /* العربية: السحب لليسار التالية، ولليمين السابقة */
+      var dir = pagedDirection(dx); /* السحب لليسار التالية، ولليمين السابقة */
       if (dir !== pagedSwipe.dir) { pagedSwipe.dir = dir; showPagedNeighbor(dir); }
       pagedSwipe.dx = dx;
       dragPaged(dx, dir);
@@ -1719,7 +1717,7 @@
       return;
     }
     suppressClickUntil = Date.now() + 500;
-    var dir = dx < 0 ? 1 : -1;
+    var dir = pagedDirection(dx);
     var pts = sw.pts, vx = 0;
     if (pts.length > 1) {
       var a = pts[0], b = pts[pts.length - 1];
