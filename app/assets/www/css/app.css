@@ -146,6 +146,13 @@ input[type=range]{width:calc(100% - 24px);margin:4px 12px;accent-color:var(--acc
 #pdfImg{z-index:2}
 #pdfImgNext{z-index:1;visibility:hidden}
 .copytext{width:100%;margin:0;height:58vh;line-height:2.0}
+/* 1.63: فهرس الكتاب المستورد — شبكة أرقام صفحات للقفز لأي صفحة */
+.pagegrid{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.pagegrid button{font:inherit;font-size:14px;min-width:44px;padding:6px 8px;border-radius:10px;
+  cursor:pointer;background:rgba(201,162,39,.14);color:var(--ink);
+  border:1.5px solid var(--gold)}
+.pagegrid button.cur{background:var(--gold);color:#2a1c08;font-weight:bold}
+.pagegrid button.fixed{border-style:dashed}
 #pdfImg.night,#pdfImgNext.night{filter:invert(.92) hue-rotate(180deg) brightness(.92)}
 #pdfImg.bw,#pdfImgNext.bw{filter:grayscale(1) contrast(1.08)}
 #pdfImg.night.bw,#pdfImgNext.night.bw{filter:invert(.92) grayscale(1) brightness(.92)}

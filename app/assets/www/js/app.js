@@ -440,6 +440,7 @@
           delete customTitles[b.id]; store.set('customTitles', customTitles);
           bookmarks = bookmarks.filter(function (m) { return m.bookId !== b.id; });
           store.set('bookmarks', bookmarks);
+          if (b.kind === 'pdf') { blobDelete(pdfCorrBlob(b.id)); delete pdfCorrCache[b.id]; }
           if (b.kind === 'pdf' && window.Android && Android.pdfDelete) Android.pdfDelete(b.id);
           renderLibrary($('libSearch').value.trim());
           toast('حُذف الكتاب من مكتبتك');
@@ -802,45 +803,269 @@
       jump: function (b) { loadPdfPage(b.page || 0); }
     });
   };
-  /* نسخ نص الصفحة الحالية من كتاب مصوّر غير منضّد: تُقرأ بـ OCR داخل
-     الهاتف وتُعرض في ورقة قابلة للتحديد والنسخ والمشاركة */
-  $('pdfCopyBtn').onclick = function () {
+  /* ---------- 1.63: فهرس الكتاب المستورد وتصحيح صفحاته ----------
+     طلب Hilal: «لماذا لا نضيف خاصية الفهرس للكتب المستوردة من
+     الهاتف وايضا اضافة خاصية التصحيح وهي التي ستحل مشكله نسخ النص
+     والأخطاء اللغويه لانه من خلال التصحيح يمكن نسخ النص النضيف».
+     وملاحظته: بعض الكتب المستوردة عبارة عن صور صفحات بلا طبقة
+     نص، فالفهرس والتصحيح فيها بقراءة الصور OCR كما في النسخ
+     والتحويل — لا نص خفي يُستخرج منها. الفهرس: عناوين فصول من
+     فهرس PDF الداخلي إن حمله الملف، أو مما قُرئ من صور صفحاته
+     (OCR) أو صحّحه Hilal بنفسه، وإلا فهرس صفحات يقفز لأي صفحة.
+     التصحيح: نص الصفحة الحالية مقروءًا من صورتها قابلًا للتحرير،
+     وحفظه يجعل «نسخ النص» ينسخ النص النظيف المصحح لا قراءة
+     الآلة، ويبقى محفوظًا للصفحة ويُستخدم في التحويل منضّدًا،
+     مع حذف التصحيح والعودة لقراءة الآلة متى شاء. */
+  var pdfCorrCache = {};
+  function pdfCorrBlob(id) { return 'pdfcorr-' + id; }
+  function loadPdfCorr(id) {
+    if (pdfCorrCache[id]) return pdfCorrCache[id];
+    var map = {};
+    try {
+      var raw = blobOK() ? blobGet(pdfCorrBlob(id)) : null;
+      if (raw) map = JSON.parse(raw) || {};
+      else if (!blobOK()) map = store.get('pdfCorr-' + id, {}) || {};
+    } catch (e) { map = {}; }
+    pdfCorrCache[id] = map;
+    return map;
+  }
+  function savePdfCorr(id) {
+    var map = loadPdfCorr(id);
+    if (!Object.keys(map).length) {
+      blobDelete(pdfCorrBlob(id));
+      if (!blobOK()) store.set('pdfCorr-' + id, {});
+      return;
+    }
+    if (blobOK()) blobPut(pdfCorrBlob(id), JSON.stringify(map));
+    else store.set('pdfCorr-' + id, map);
+  }
+  function getPdfCorrection(id, page) {
+    var t = loadPdfCorr(id)[page];
+    return (typeof t === 'string' && t.trim()) ? t : null;
+  }
+  function setPdfCorrection(id, page, text) {
+    loadPdfCorr(id)[page] = text;
+    savePdfCorr(id);
+  }
+  function deletePdfCorrection(id, page) {
+    delete loadPdfCorr(id)[page];
+    savePdfCorr(id);
+  }
+  function pdfCorrectionCount(id) {
+    return Object.keys(loadPdfCorr(id)).length;
+  }
+  /* عنوان فصل من نص صفحة مقروء أو مصحّح: سطر ## أو باب/فصل ونحوهما */
+  function pdfHeadingOf(text) {
+    var lines = String(text || '').split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (!t) continue;
+      if (/^##\s/.test(t)) return t.replace(/^##\s*/, '').trim();
+      if (t.length <= 80 &&
+          /^(باب|فصل|المقدمة|مقدمة|الخاتمة|خاتمة|مبحث|مطلب|مسألة|تنبيه|فائدة|المقامة|كتاب)\b/.test(t))
+        return t.replace(/[:：]\s*$/, '');
+      if (i > 4) break;
+    }
+    return null;
+  }
+  function correctedHeadings(id) {
+    var map = loadPdfCorr(id), out = [];
+    Object.keys(map).forEach(function (p) {
+      var h = pdfHeadingOf(map[p]);
+      if (h) out.push({ title: h, page: +p, src: 'تصحيحك' });
+    });
+    return out;
+  }
+
+  /* فهرس الكتاب المستورد: عناوين فصول إن وُجدت (فهرس PDF الداخلي
+     أو قراءة صور صفحاته OCR أو تصحيحات Hilal) وفهرس صفحات دائمًا */
+  function openPdfIndex() {
     if (!pdfCur) return;
-    var meta = pdfCur, page = pdfCur.page;
-    openSheet('<h3>نص الصفحة ' + E.toArabicDigits(page + 1) + '</h3>' +
-      '<p class="note" style="padding:0">جارٍ قراءة الصفحة داخل هاتفك دون اتصال…</p>');
+    var meta = pdfCur, pages = pdfCur.pages || 0, curPage = pdfCur.page;
+    var corr = loadPdfCorr(meta.id);
+    var grid = '';
+    for (var i = 0; i < pages; i++) {
+      grid += '<button data-page="' + i + '" class="' +
+        (i === curPage ? 'cur' : '') + (corr[i] ? ' fixed' : '') + '"' +
+        (corr[i] ? ' title="صفحة صحّحتها بنفسك"' : '') + '>' +
+        E.toArabicDigits(i + 1) + '</button>';
+    }
+    openSheet('<h3>فهرس «' + E.esc(meta.title) + '»</h3>' +
+      '<p class="note" style="padding:0">بعض الكتب المستوردة صور صفحات بلا نص، ' +
+      'فعناوين فصولها تظهر هنا مما قُرئ من صورها داخل هاتفك أو صحّحته بنفسك، ' +
+      'وإن حمل ملف PDF فهرسًا داخليًا ظهرت عناوينه. ' +
+      'ما لم يُقرأ بعد لا عنوان له، فاقفز إليه من فهرس الصفحات.</p>' +
+      '<div id="pdfTocEntries"><p class="note" style="padding:0">جارٍ جمع عناوين الفصول…</p></div>' +
+      '<h3>فهرس الصفحات (' + E.toArabicDigits(pages) + ' صفحة)</h3>' +
+      '<div class="row" style="padding:0">' +
+      '<input type="number" id="pdfGotoPage" min="1" max="' + pages +
+      '" placeholder="رقم الصفحة" style="flex:1;margin:0">' +
+      '<button class="btn alt" id="pdfGotoBtn">اذهب إلى الصفحة</button></div>' +
+      '<div class="pagegrid" id="pdfPageGrid">' + grid + '</div>' +
+      (pdfCorrectionCount(meta.id)
+        ? '<p class="note" style="padding:0">الصفحات ذات الإطار المتقطع صحّحتها بنفسك (' +
+          E.toArabicDigits(pdfCorrectionCount(meta.id)) + ').</p>' : ''),
+      function (sheet) {
+        var jump = function (p) {
+          p = Math.max(0, Math.min(pages - 1, p));
+          closeSheet(); loadPdfPage(p);
+        };
+        sheet.querySelector('#pdfGotoBtn').onclick = function () {
+          var v = parseInt(sheet.querySelector('#pdfGotoPage').value, 10);
+          if (!v || v < 1 || v > pages) {
+            toast('اكتب رقم صفحة من ١ إلى ' + E.toArabicDigits(pages)); return;
+          }
+          jump(v - 1);
+        };
+        sheet.querySelectorAll('#pdfPageGrid button').forEach(function (b) {
+          b.onclick = function () { jump(+b.dataset.page); };
+        });
+        var renderEntries = function (entries) {
+          var box = sheet.querySelector('#pdfTocEntries');
+          if (!box) return;
+          var seen = {}, merged = [];
+          entries.concat(correctedHeadings(meta.id)).forEach(function (e) {
+            if (!e || !e.title || e.page == null) return;
+            var key = e.page + '|' + e.title;
+            if (seen[key]) return;
+            seen[key] = 1; merged.push(e);
+          });
+          merged.sort(function (a, b) { return a.page - b.page; });
+          if (!merged.length) {
+            box.innerHTML = '<p class="note" style="padding:0">لا عناوين فصول مقروءة بعد في هذا الكتاب؛ ' +
+              'اقرأ صفحاته بنسخ النص أو صحّحها أو حوّله منضّدًا فتظهر عناوينها هنا، ' +
+              'والآن فهرس الصفحات أسفل يقفز بك لأي صفحة.</p>';
+            return;
+          }
+          box.innerHTML = '<h3>عناوين الفصول</h3>' + merged.map(function (e) {
+            return '<div class="item" data-jump="' + e.page + '">' + E.esc(e.title) +
+              ' <span class="note">— صفحة ' + E.toArabicDigits(e.page + 1) +
+              (e.src ? ' (' + E.esc(e.src) + ')' : '') + '</span></div>';
+          }).join('');
+          box.querySelectorAll('[data-jump]').forEach(function (it) {
+            it.onclick = function () { jump(+it.dataset.jump); };
+          });
+        };
+        if (!bridgeCall('pdfOutline', [meta.id], function (ok, payload) {
+          var entries = [];
+          if (ok) {
+            try { entries = (JSON.parse(payload) || {}).entries || []; }
+            catch (e) { entries = []; }
+          }
+          renderEntries(entries);
+        })) renderEntries([]);
+      });
+  }
+  $('pdfToc').onclick = openPdfIndex;
+
+  /* نص صفحة كتاب مصوّر: تصحيح Hilal إن وُجد وإلا قراءة صورتها OCR */
+  function fetchPdfPageText(meta, page, edit, cb) {
+    var mine = getPdfCorrection(meta.id, page);
+    /* نص Hilal المصحّح يُعرض ويُنسخ كما حفظه حرفيًا، بترتيبه
+       وفقراته، فهو نص الصفحة الأصلي النظيف عنده */
+    if (mine) { cb(mine, true, null); return; }
     if (!bridgeCall('pdfPageText', [meta.id, page], function (ok, payload) {
-      if (!ok) { openSheet('<h3>نص الصفحة</h3><p class="note" style="padding:0">' +
-        E.esc(payload) + '</p>'); return; }
+      if (!ok) { cb(null, false, payload); return; }
       var parsed = parseOcrPayload(payload);
       var corrected = correctOcrText(parsed.text, parsed.low);
-      /* نسخ النص: الجمل متصلة كما في الأصل لا مكسّرة بفواصل أسطر الصفحة */
-      var text = reflowOcrText(cleanOcrText(corrected.text)).trim();
-      if (!text) {
-        openSheet('<h3>نص الصفحة ' + E.toArabicDigits(page + 1) + '</h3>' +
-          '<p class="note" style="padding:0">لم تُقرأ كلمات عربية صالحة من هذه الصفحة؛ ' +
-          'ربما هي صورة أو خط قديم مشكّل تعذّرت قراءته.</p>');
+      /* توضيح Hilal: التصحيح يُخرج النص الموجود في الصفحة كما
+         هو — قراءة الصفحة كاملة بترتيبها وفقراتها كما هي في
+         الصورة، يصححها هو، فيخرج النص مطابقًا للصفحة. ففي
+         التصحيح لا وصل للأسطر ولا إعادة ترتيب: الأسطر والفقرات
+         كما قرأتها الآلة من الصورة. أما نسخ قراءة الآلة قبل أي
+         تصحيح فيبقى بجمل متصلة كما طلب في 1.11. */
+      cb(edit ? cleanOcrText(corrected.text).trim()
+              : reflowOcrText(cleanOcrText(corrected.text)).trim(),
+         false, null);
+    })) cb(null, false, 'قراءة نص الصفحة متاحة في تطبيق الهاتف');
+  }
+  function showPdfPageText(meta, page, edit) {
+    openSheet('<h3>' + (edit ? 'تصحيح نص الصفحة ' : 'نص الصفحة ') +
+      E.toArabicDigits(page + 1) + '</h3>' +
+      '<p class="note" style="padding:0">جارٍ قراءة الصفحة داخل هاتفك دون اتصال…</p>');
+    fetchPdfPageText(meta, page, edit, function (text, mine, err) {
+      if (text === null) {
+        openSheet('<h3>نص الصفحة</h3><p class="note" style="padding:0">' +
+          E.esc(err || 'تعذّرت قراءة الصفحة') + '</p>');
         return;
       }
-      openSheet('<h3>نص الصفحة ' + E.toArabicDigits(page + 1) + ' — «' + E.esc(meta.title) + '»</h3>' +
-        '<p class="note" style="padding:0">نص الصفحة كاملًا من أولها (' +
-        E.toArabicDigits(text.split(/\s+/).filter(Boolean).length) + ' كلمة). ' +
-        'تنبيه صادق: هذه قراءة آلية داخل هاتفك، ' +
-        'وقد تخطئ في كلمات من الخط القديم المشكّل؛ راجعها قبل الاعتماد عليها. ' +
-        'حدّد ما تريد بالضغط المطوّل أو انسخ الكل.</p>' +
-        '<textarea class="copytext" id="copyPageText" readonly></textarea>' +
-        '<div class="row" style="padding:0">' +
-        '<button class="btn" id="copyPageAll">نسخ النص كله</button>' +
-        '<button class="btn alt" id="sharePageText">مشاركة النص</button></div>',
+      if (!text && !edit) {
+        openSheet('<h3>نص الصفحة ' + E.toArabicDigits(page + 1) + '</h3>' +
+          '<p class="note" style="padding:0">لم تُقرأ كلمات عربية صالحة من صورة هذه الصفحة؛ ' +
+          'ربما هي صورة أو خط قديم مشكّل تعذّرت قراءته. ' +
+          'يمكنك كتابة نصها بنفسك في التصحيح فيُنسخ نظيفًا بعدها.</p>' +
+          '<div class="row" style="padding:0">' +
+          '<button class="btn" id="pdfWriteMine">تصحيح وكتابة النص بنفسي</button></div>',
+          function (sheet) {
+            sheet.querySelector('#pdfWriteMine').onclick = function () {
+              showPdfPageText(meta, page, true);
+            };
+          });
+        return;
+      }
+      var words = text.split(/\s+/).filter(Boolean).length;
+      var note = mine
+        ? 'هذا نصك المصحّح بنفسك لهذه الصفحة (' + E.toArabicDigits(words) +
+          ' كلمة)؛ النسخ ينسخه نظيفًا كما حفظته، لا قراءة الآلة، ' +
+          'ويدخل التحويل منضّدًا بنصك هذا.'
+        : 'نص الصفحة كاملًا من أولها (' + E.toArabicDigits(words) + ' كلمة)، ' +
+          'مقروءًا من صورة الصفحة داخل هاتفك دون اتصال' +
+          (edit ? ' بترتيبه وفقراته كما هو في الصورة؛ صحّح ما أخطأت فيه القراءة ' +
+                  'فيخرج النص مطابقًا للصفحة، والنسخ بعدها ينقل نصك الأصلي المصحّح كاملًا. '
+                : '. ') +
+          'تنبيه صادق: هذه قراءة آلية، وقد تخطئ في كلمات من الخط القديم المشكّل؛ ' +
+          'صحّحها بزر «تصحيح» فيُحفظ نصك النظيف ويُنسخ بعدها كما صحّحته.';
+      openSheet('<h3>' + (edit ? 'تصحيح نص الصفحة ' : 'نص الصفحة ') +
+        E.toArabicDigits(page + 1) + ' — «' + E.esc(meta.title) + '»</h3>' +
+        '<p class="note" style="padding:0">' + note + '</p>' +
+        '<textarea class="copytext" id="copyPageText"' + (edit ? '' : ' readonly') +
+        ' placeholder="اكتب نص الصفحة هنا…"></textarea>' +
+        (edit
+          ? '<div class="row" style="padding:0">' +
+            '<button class="btn" id="pdfSaveCorr">حفظ التصحيح</button>' +
+            '<button class="btn alt" id="pdfCancelCorr">إلغاء</button></div>' +
+            (mine ? '<div class="row" style="padding:0">' +
+              '<button class="btn alt" id="pdfDelCorr">حذف التصحيح والعودة لقراءة الآلة</button></div>' : '')
+          : '<div class="row" style="padding:0">' +
+            '<button class="btn" id="copyPageAll">نسخ النص كله</button>' +
+            '<button class="btn alt" id="sharePageText">مشاركة النص</button></div>' +
+            '<div class="row" style="padding:0">' +
+            '<button class="btn alt" id="pdfEditPage">' +
+            (mine ? 'تعديل تصحيحي' : 'تصحيح النص') + '</button>' +
+            (mine ? '<button class="btn alt" id="pdfDelCorr">حذف التصحيح والعودة لقراءة الآلة</button>' : '') +
+            '</div>'),
         function (sheet) {
           var ta = sheet.querySelector('#copyPageText');
           ta.value = text;
-          /* العرض من أول النص لا من وسطه: وضع القيمة يمرّر المربع لنهايته
-             فيبدو نصف الصفحة مفقودًا (لقطة Hilal صفحة 31، نفس عيب 1.7) */
+          /* العرض من أول النص لا من وسطه (عيب 1.7/1.11) */
           ta.scrollTop = 0;
           try { ta.setSelectionRange(0, 0); } catch (e) {}
+          var del = sheet.querySelector('#pdfDelCorr');
+          if (del) del.onclick = function () {
+            deletePdfCorrection(meta.id, page);
+            toast('حُذف تصحيحك؛ عادت الصفحة لقراءة الآلة من صورتها');
+            showPdfPageText(meta, page, false);
+          };
+          if (edit) {
+            sheet.querySelector('#pdfCancelCorr').onclick = closeSheet;
+            sheet.querySelector('#pdfSaveCorr').onclick = function () {
+              var v = ta.value.trim();
+              if (!v) { toast('النص فارغ؛ اكتب تصحيحك ثم احفظ'); ta.focus(); return; }
+              setPdfCorrection(meta.id, page, v);
+              toast('حُفظ تصحيحك لصفحة ' + E.toArabicDigits(page + 1) +
+                '؛ النسخ والتحويل يستخدمان نصك النظيف');
+              showPdfPageText(meta, page, false);
+            };
+            return;
+          }
+          sheet.querySelector('#pdfEditPage').onclick = function () {
+            showPdfPageText(meta, page, true);
+          };
           sheet.querySelector('#copyPageAll').onclick = function () {
-            var done = function () { toast('نُسخ نص الصفحة؛ الصقه حيث تريد'); };
+            var done = function () {
+              toast(mine ? 'نُسخ نصك المصحّح النظيف؛ الصقه حيث تريد'
+                         : 'نُسخ نص الصفحة؛ الصقه حيث تريد');
+            };
             if (bridgeCall('copyText', [text], function (ok2) {
               if (ok2) done(); else { ta.focus(); ta.select(); toast('حدّد النص وانسخه يدويًا'); }
             })) return;
@@ -855,7 +1080,13 @@
               'text/plain', textToBase64(text), true);
           };
         });
-    })) toast('نسخ نص الصفحة متاح في تطبيق الهاتف');
+    });
+  }
+  $('pdfCopyBtn').onclick = function () {
+    if (pdfCur) showPdfPageText(pdfCur, pdfCur.page, false);
+  };
+  $('pdfEditBtn').onclick = function () {
+    if (pdfCur) showPdfPageText(pdfCur, pdfCur.page, true);
   };
   /* تقليب صفحات PDF بالتمرير في كل الأحجام (شكوى Hilal في 1.10:
      «عند التكبير او التصغير يتوقف تمرير الصفحه»): مصغّرة أو طبيعية
@@ -1260,6 +1491,10 @@
         (resume ? ' قُرئ منها ' + E.toArabicDigits(done) + ' صفحة سلفًا، فيُستأنف من حيث توقف.' : '') + '</p>' +
         '<p class="note" style="padding:0">تنبيه صادق: قراءة الخطوط القديمة المشكّلة أخطاؤها كثيرة، ' +
         'فالناتج يحتاج مراجعتك وتصحيحك في الكتاب المنضّد، ولا يغني عن النص النظيف إن وُجد.</p>' +
+        (pdfCorrectionCount(meta.id)
+          ? '<p class="note" style="padding:0">الصفحات التي صحّحتها بنفسك (' +
+            E.toArabicDigits(pdfCorrectionCount(meta.id)) +
+            ') تدخل التحويل بنصك النظيف كما حفظته، لا بقراءة الآلة.</p>' : '') +
         '<div class="row" style="padding:0"><button class="btn" id="ocrStart">' +
         (resume ? 'استئناف التحويل' : 'بدء التحويل') + '</button>' +
         '<button class="btn alt" id="ocrLater">ليس الآن</button></div>',
@@ -3690,6 +3925,8 @@
     parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates,
     updateMkCount: updateMkCount, setMkText: setMkText,
     layoutPdfImg: layoutPdfImg, getPdfCur: function () { return pdfCur; },
+    openPdfIndex: openPdfIndex, getPdfCorrection: getPdfCorrection,
+    pdfCorrectionCount: pdfCorrectionCount,
     migrationPending: function () { return migrationQueue.length; },
     getPaged: function () { return paged; }, gotoPaged: gotoPaged,
     fitPagedPages: fitPagedPages, resetPagedZoom: resetPagedZoom

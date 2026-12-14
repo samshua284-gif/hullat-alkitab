@@ -855,6 +855,225 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    /* 1.63: تصحيحات Hilal لصفحات كتاب مصوّر (ملف pdfcorr-<id> في
+       blobs كما تحفظه الواجهة): صفحة صحّحها بنفسه تدخل التحويل
+       منضّدًا بنصه النظيف لا بقراءة الآلة من صورتها، ولا تُقرأ
+       صورتها من جديد. حذف التصحيح في الواجهة يعيدها لقراءة الآلة. */
+    private java.util.HashMap<Integer, String> pdfCorrections(String id) {
+        java.util.HashMap<Integer, String> map = new java.util.HashMap<>();
+        try {
+            File f = new File(new File(getFilesDir(), "blobs"),
+                "pdfcorr-" + id + ".txt");
+            if (!f.exists()) return map;
+            String raw;
+            try (InputStream in = new FileInputStream(f)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                raw = out.toString("UTF-8");
+            }
+            JSONObject o = new JSONObject(raw);
+            java.util.Iterator<String> keys = o.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                String v = o.optString(k, "").trim();
+                if (!v.isEmpty()) map.put(Integer.parseInt(k), v);
+            }
+        } catch (Exception ignored) {}
+        return map;
+    }
+
+    /* كم صفحة جاهزة للتحويل: مقروءة من صورتها أو مصحّحة بنص Hilal */
+    private int pdfReadyCount(String id, int pages,
+            java.util.HashMap<Integer, String> corr) {
+        int n = 0;
+        File dir = ocrDir(id);
+        for (int i = 0; i < pages; i++) {
+            if (corr.containsKey(i) ||
+                new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i)).exists())
+                n++;
+        }
+        return n;
+    }
+
+    /* عنوان فصل من نص صفحة مقروء من صورتها أو مصحّح: ## أو باب/فصل */
+    private String pdfHeadingOf(String text) {
+        if (text == null) return null;
+        String[] lines = text.split("\n");
+        for (int i = 0; i < lines.length && i < 6; i++) {
+            String t = lines[i].trim();
+            if (t.isEmpty()) continue;
+            if (t.startsWith("## ")) return t.substring(3).trim();
+            if (t.length() <= 80 && t.matches(
+                "^(باب|فصل|المقدمة|مقدمة|الخاتمة|خاتمة|مبحث|مطلب|مسألة|تنبيه|فائدة|المقامة|كتاب)(\\s|:).*"))
+                return t.replaceAll("[:：]\\s*$", "");
+        }
+        return null;
+    }
+
+    private String readTextFile(File f) {
+        try (InputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } catch (Exception e) { return ""; }
+    }
+
+    /* فهرس الكتاب المستورد (1.63): عناوين فصول من فهرس PDF الداخلي
+       إن حمله الملف، أو مما قُرئ من صور صفحاته OCR أو صحّحه Hilal.
+       الكتاب المصوّر صورٌ بلا نص، فما لم يُقرأ بعد لا عنوان له
+       والواجهة تعرض فهرس الصفحات للقفز لأي صفحة. */
+    private String pdfOutlineJson(String id) {
+        JSONArray entries = new JSONArray();
+        try {
+            java.util.HashMap<Integer, String> corr = pdfCorrections(id);
+            java.util.HashSet<String> seen = new java.util.HashSet<>();
+            /* عناوين من تصحيحات Hilal أولًا فهي الأوثق */
+            ArrayList<Integer> corrPages = new ArrayList<>(corr.keySet());
+            Collections.sort(corrPages);
+            for (int p : corrPages) {
+                String h = pdfHeadingOf(corr.get(p));
+                if (h != null && seen.add(p + "|" + h)) {
+                    JSONObject e = new JSONObject();
+                    e.put("title", h); e.put("page", p); e.put("src", "تصحيحك");
+                    entries.put(e);
+                }
+            }
+            /* عناوين مما قُرئ من صور الصفحات سلفًا (ذاكرة التحويل) */
+            File dir = ocrDir(id);
+            File[] files = dir.listFiles();
+            int readPages = 0;
+            if (files != null) {
+                ArrayList<File> sorted = new ArrayList<>();
+                for (File f : files) if (f.getName().endsWith(".txt")) sorted.add(f);
+                Collections.sort(sorted, (a, b) -> a.getName().compareTo(b.getName()));
+                for (File f : sorted) {
+                    readPages++;
+                    int page;
+                    try {
+                        page = Integer.parseInt(
+                            f.getName().replaceAll("[^0-9]", ""));
+                    } catch (Exception e) { continue; }
+                    if (corr.containsKey(page)) continue;
+                    String text = readTextFile(f);
+                    try { text = new JSONObject(text).optString("text", text); }
+                    catch (Exception ignored) {}
+                    String h = pdfHeadingOf(text);
+                    if (h != null && seen.add(page + "|" + h)) {
+                        JSONObject e = new JSONObject();
+                        e.put("title", h); e.put("page", page);
+                        e.put("src", "قراءة الصور");
+                        entries.put(e);
+                    }
+                }
+            }
+            /* فهرس PDF الداخلي إن حمله الملف (أفضل جهد بلا مكتبة) */
+            for (JSONObject e : pdfInternalOutline(id)) {
+                String key = e.optInt("page") + "|" + e.optString("title");
+                if (seen.add(key)) entries.put(e);
+            }
+            JSONObject o = new JSONObject();
+            o.put("entries", entries); o.put("readPages", readPages);
+            return o.toString();
+        } catch (Exception e) {
+            return "{\"entries\":[],\"readPages\":0}";
+        }
+    }
+
+    /* قراءة فهرس PDF الداخلي (/Outlines) مباشرة من بنية الملف:
+       عناصر بعنوان ووجهة لصفحة. ملفات كثيرة — والمصوّرة خاصة —
+       لا فهرس داخلي فيها، فيرجع فارغًا بلا ادعاء. حد الحجم يحمي
+       هاتفًا ضعيفًا من تحميل كتاب ضخم في الذاكرة لأجل فهرس. */
+    private ArrayList<JSONObject> pdfInternalOutline(String id) {
+        ArrayList<JSONObject> out = new ArrayList<>();
+        try {
+            File file = pdfFile(id);
+            if (!file.exists() || file.length() > 40L * 1024 * 1024) return out;
+            byte[] bytes;
+            try (InputStream in = new FileInputStream(file)) {
+                ByteArrayOutputStream buf = new ByteArrayOutputStream();
+                byte[] b = new byte[65536]; int n;
+                while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+                bytes = buf.toByteArray();
+            }
+            String s = new String(bytes, "ISO-8859-1");
+            if (!s.contains("/Outlines")) return out;
+            /* ترتيب كائنات الصفحات في الملف = ترتيب الصفحات غالبًا */
+            ArrayList<Integer> pageObjs = new ArrayList<>();
+            java.util.regex.Matcher pm = java.util.regex.Pattern.compile(
+                "(\\d+)\\s+\\d+\\s+obj(.*?)endobj",
+                java.util.regex.Pattern.DOTALL).matcher(s);
+            ArrayList<String[]> objects = new ArrayList<>();
+            while (pm.find()) {
+                objects.add(new String[]{pm.group(1), pm.group(2)});
+                if (java.util.regex.Pattern.compile("/Type\\s*/Page(?![s\\w])")
+                        .matcher(pm.group(2)).find())
+                    pageObjs.add(Integer.parseInt(pm.group(1)));
+            }
+            for (String[] obj : objects) {
+                String body = obj[1];
+                int ti = body.indexOf("/Title");
+                if (ti < 0) continue;
+                java.util.regex.Matcher dm = java.util.regex.Pattern.compile(
+                    "/(?:Dest|D)\\s*\\[\\s*(\\d+)\\s+\\d+\\s+R").matcher(body);
+                if (!dm.find()) continue;
+                int page = pageObjs.indexOf(Integer.parseInt(dm.group(1)));
+                if (page < 0) continue;
+                String title = pdfTitleValue(body.substring(ti + 6).trim());
+                if (title == null || title.trim().isEmpty()) continue;
+                JSONObject e = new JSONObject();
+                e.put("title", title.trim()); e.put("page", page);
+                e.put("src", "فهرس الملف");
+                out.add(e);
+                if (out.size() >= 500) break;
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /* قيمة عنوان PDF: سلسلة حرفية (...) أو سداسية <FEFF...> */
+    private String pdfTitleValue(String rest) {
+        try {
+            if (rest.startsWith("<")) {
+                int end = rest.indexOf('>');
+                if (end < 0) return null;
+                String hex = rest.substring(1, end).replaceAll("\\s", "");
+                byte[] b = new byte[hex.length() / 2];
+                for (int i = 0; i < b.length; i++)
+                    b[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+                if (b.length >= 2 && (b[0] & 0xFF) == 0xFE && (b[1] & 0xFF) == 0xFF)
+                    return new String(b, 2, b.length - 2, "UTF-16BE");
+                return new String(b, "UTF-8");
+            }
+            if (rest.startsWith("(")) {
+                StringBuilder sb = new StringBuilder();
+                int depth = 1;
+                for (int i = 1; i < rest.length() && depth > 0; i++) {
+                    char c = rest.charAt(i);
+                    if (c == '\\' && i + 1 < rest.length()) {
+                        char nx = rest.charAt(++i);
+                        if (nx >= '0' && nx <= '7') {
+                            int v = nx - '0', cnt = 1;
+                            while (cnt < 3 && i + 1 < rest.length() &&
+                                   rest.charAt(i + 1) >= '0' && rest.charAt(i + 1) <= '7') {
+                                v = v * 8 + (rest.charAt(++i) - '0'); cnt++;
+                            }
+                            sb.append((char) v);
+                        } else sb.append(nx);
+                    } else if (c == '(') { depth++; sb.append(c); }
+                    else if (c == ')') { if (--depth > 0) sb.append(c); }
+                    else sb.append(c);
+                }
+                byte[] b = sb.toString().getBytes("ISO-8859-1");
+                if (b.length >= 2 && (b[0] & 0xFF) == 0xFE && (b[1] & 0xFF) == 0xFF)
+                    return new String(b, 2, b.length - 2, "UTF-16BE");
+                return sb.toString();
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
     private void runPdfOcr(String id, String cb) {
         ocrCancelled = false;
         new Thread(() -> {
@@ -867,11 +1086,13 @@ public class MainActivity extends Activity {
                     pages = renderer.getPageCount();
                 }
                 File dir = ocrDir(id);
-                ocrProgress(id, ocrDoneCount(id), pages);
+                java.util.HashMap<Integer, String> corr = pdfCorrections(id);
+                ocrProgress(id, pdfReadyCount(id, pages, corr), pages);
                 TessBaseAPI api = null;
                 for (int i = 0; i < pages; i++) {
                     File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
-                    if (pageFile.exists()) continue; // مقروءة سلفًا: استئناف
+                    if (pageFile.exists() || corr.containsKey(i))
+                        continue; // مقروءة سلفًا أو مصحّحة بنص Hilal: استئناف
                     if (ocrCancelled) {
                         if (api != null) api.recycle();
                         callback(cb, false, "أُلغي التحويل؛ ما قُرئ محفوظ، واضغط «تحويله كتابًا منضّدًا» للاستئناف من حيث توقف");
@@ -887,7 +1108,7 @@ public class MainActivity extends Activity {
                     try (OutputStream out = new FileOutputStream(pageFile)) {
                         out.write(text.getBytes(StandardCharsets.UTF_8));
                     }
-                    ocrProgress(id, ocrDoneCount(id), pages);
+                    ocrProgress(id, pdfReadyCount(id, pages, corr), pages);
                 }
                 if (api != null) api.recycle();
                 /* 1.58: إلغاء وصل أثناء آخر صفحة أو بعدها يُحترم؛ قبلها
@@ -899,6 +1120,9 @@ public class MainActivity extends Activity {
                 }
                 ArrayList<String> pageTexts = new ArrayList<>();
                 for (int i = 0; i < pages; i++) {
+                    /* صفحة صحّحها Hilal تدخل بنصه النظيف وحده، بلا
+                       كلمات منخفضة الثقة فلا يمسّها المصحّح المعجمي */
+                    if (corr.containsKey(i)) { pageTexts.add(corr.get(i)); continue; }
                     File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
                     if (!pageFile.exists()) continue;
                     String text;
@@ -1153,12 +1377,19 @@ public class MainActivity extends Activity {
                         }
                     }
                     JSONObject o = new JSONObject();
-                    o.put("done", ocrDoneCount(id)); o.put("pages", pages);
+                    o.put("done", pdfReadyCount(id, pages, pdfCorrections(id)));
+                    o.put("pages", pages);
                     callback(cb, true, o.toString());
                 } catch (Exception e) {
                     callback(cb, false, "تعذّر فحص حالة التحويل");
                 }
             }).start();
+        }
+
+        /* فهرس الكتاب المستورد: عناوين فصول من فهرس الملف أو قراءة
+           صور صفحاته أو تصحيحات Hilal (1.63) */
+        @JavascriptInterface public void pdfOutline(String id, String cb) {
+            new Thread(() -> callback(cb, true, pdfOutlineJson(id))).start();
         }
 
         /* بعد إضافة الكتاب المنضّد للمكتبة: احذف نصوص الصفحات المؤقتة */
