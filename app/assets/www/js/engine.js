@@ -420,7 +420,20 @@
          القياس بعرض الشاشة أو WebView بعرض ١px كان يصغّر بقياس
          خاطئ، فإذا اتسع التخطيط للطباعة كبرت الصورة وخرج آخر
          بيتين عن الصفحة وقصّهما overflow (1.48، لقطتا Hilal) */
-      '\nhtml.printfit body{max-width:116mm;margin:0 auto}';
+      '\nhtml.printfit body{max-width:116mm;margin:0 auto}' +
+      /* شاشة عارض HTML الخارجي (1.49): هندسة الطباعة (ارتفاع ثابت
+         ١٧١مم وقصّ ما زاد) كانت تُفرض على الشاشة أيضًا والقياس
+         بعرض ١١٦مم أوسع من الهاتف، فالصفحة الأخيرة الأطول
+         («لاتتبع النفس») قُصّ نصف نصها بينما الأولى الأقصر كاملة
+         (لقطة Hilal). على الشاشة لا قصّ أبدًا: الصفحة تطول
+         بمحتواها كله ورقمها تحتها، والهندسة الثابتة للطباعة
+         وحدها حيث عرضها الحقيقي ١١٦مم. */
+      '\n@media screen{html.printfit.screenfit body.writer .cover,' +
+      'html.printfit.screenfit body.writer .toc,' +
+      'html.printfit.screenfit body.writer section.writer-chapter' +
+      '{height:auto;overflow:visible}' +
+      'html.printfit.screenfit body.writer .pnum' +
+      '{position:static;margin-top:.6rem}}';
     /* كتاب منضّد قبل 1.30: متن صفحاته بلون قسمها صراحة في PDF،
        وتعليق الصورة كان بلون بني مضمّن فيغلبه الإرث القوي */
     var bodyRules = '\nsection.writer-chapter p,section.writer-chapter .verse,' +
@@ -448,21 +461,30 @@
       'var n=document.createElement("div");n.className="pnum";' +
       'n.textContent=String(i+1).replace(/[0-9]/g,function(d){return "٠١٢٣٤٥٦٧٨٩"[+d];});' +
       'secs[i].appendChild(n);}}' +
-      /* الملاءمة (1.48): القياس بعرض الطباعة ١١٦مم حتمًا مهما كان
-         عرض الشاشة أو WebView الحفظ (١px)، وقيد ارتفاع الصورة يبقى
-         فلا تدفع الأبيات خارجًا، وهامش أمان ٣٪، وإعادة قياس عند
-         تحميل الصور والخطوط وتغيّر الحجم وقبل الطباعة — فلا بيت
-         يُقصّ بعد الحفظ في HTML أو PDF */
-      'function fit(){document.documentElement.classList.add("printfit");' +
-      'var bw=document.body.style.width;document.body.style.width="116mm";' +
-      'document.querySelectorAll(".cover,.toc,section.writer-chapter").forEach(function(el){' +
-      'var wrap=el.querySelector(":scope > .pfit");' +
+      /* الملاءمة (1.48/1.49): وضعان لا يختلطان. طباعةً — WebView
+         حفظ PDF المرفق بـ١px أو حدث ما قبل الطباعة — القياس بعرض
+         الطباعة ١١٦مم حتمًا وقيد ارتفاع الصورة يبقى وهامش أمان
+         ٣٪، فلا بيت يُقصّ في PDF. وشاشةً في عارض HTML الخارجي لا
+         تصغير ولا قصّ: الصفحة تطول بمحتواها كله (screenfit)،
+         فالصفحة الأخيرة الأطول تظهر كاملة كما الأولى. إعادة
+         القياس عند تحميل الصور والخطوط وتغيّر الحجم. */
+      'function ensureWrap(el){var wrap=el.querySelector(":scope > .pfit");' +
       'if(!wrap){wrap=document.createElement("div");wrap.className="pfit";' +
       'Array.prototype.slice.call(el.childNodes).forEach(function(nd){' +
       'if(!(nd.classList&&nd.classList.contains("pnum")))wrap.appendChild(nd);});' +
-      'el.insertBefore(wrap,el.firstChild);}' +
+      'el.insertBefore(wrap,el.firstChild);}return wrap;}' +
+      'function fit(pm){var printMode=pm===true||window.innerWidth<200;' +
+      'document.documentElement.classList.add("printfit");' +
+      'document.documentElement.classList.toggle("screenfit",!printMode);' +
+      'if(!printMode){document.querySelectorAll(".cover,.toc,section.writer-chapter")' +
+      '.forEach(function(el){var wrap=ensureWrap(el);wrap.style.transform="";' +
+      'wrap.querySelectorAll("img").forEach(function(im){im.style.maxHeight="";});' +
+      'el.setAttribute("data-printfit","1");});return;}' +
+      'var bw=document.body.style.width;document.body.style.width="116mm";' +
+      'document.querySelectorAll(".cover,.toc,section.writer-chapter").forEach(function(el){' +
+      'var wrap=ensureWrap(el);' +
       'wrap.querySelectorAll("img").forEach(function(im){im.style.maxHeight="38mm";' +
-      'if(!im.complete)im.addEventListener("load",fit);});' +
+      'if(!im.complete)im.addEventListener("load",function(){fit(pm);});});' +
       'wrap.style.transform="none";' +
       'var cs=getComputedStyle(el);' +
       'var availH=el.clientHeight-(parseFloat(cs.paddingTop)||0)-(parseFloat(cs.paddingBottom)||0)-34;' +
@@ -475,9 +497,10 @@
       'wrap.style.transform=s<1?"scale("+s+")":"";' +
       'el.setAttribute("data-printfit",s);});' +
       'document.body.style.width=bw;}' +
-      'fit();window.addEventListener("load",fit);' +
-      'window.addEventListener("resize",fit);' +
-      'window.addEventListener("beforeprint",fit);' +
+      'fit();window.addEventListener("load",function(){fit();});' +
+      'window.addEventListener("resize",function(){fit();});' +
+      'window.addEventListener("beforeprint",function(){fit(true);});' +
+      'window.addEventListener("afterprint",function(){fit();});' +
       'if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);' +
       'if(window.requestAnimationFrame)requestAnimationFrame(function(){requestAnimationFrame(fit);});' +
       '})();<\/script>';

@@ -35,8 +35,8 @@ ok(html.includes('document.body.style.width="116mm"') &&
    html.includes('html.printfit body{max-width:116mm'),
    'القياس بعرض طباعة A5 (١١٦مم) حتمًا لا بعرض الشاشة أو WebView الحفظ');
 ok(html.includes('if(s<1)s*=0.97') && html.includes('document.fonts.ready') &&
-   html.includes('addEventListener("load",fit)') &&
-   html.includes('addEventListener("resize",fit)'),
+   html.includes('addEventListener("load",function(){fit(pm);})') &&
+   html.includes('addEventListener("resize",function(){fit();})'),
    'هامش أمان ٣٪ وإعادة قياس عند تحميل الصور والخطوط وتغيّر الحجم');
 ok(E.printFitHTML(html) === html.replace('</head>',
    '<style>p.first::first-letter{font-size:inherit !important;color:inherit !important;font-weight:inherit !important}</style></head>') ||
@@ -60,6 +60,9 @@ ok(E.printFitHTML(html) === html.replace('</head>',
   dim(sec, 'clientHeight', 646); dim(sec, 'clientWidth', 438);
   dim(wrap, 'scrollHeight', 900); dim(wrap, 'offsetHeight', 900);
   dim(wrap, 'scrollWidth', 393); dim(wrap, 'offsetWidth', 393);
+  /* وضع الطباعة كما في WebView حفظ PDF (١px): منذ 1.49 الشاشة
+     العادية لا تصغّر ولا تقصّ، والتصغير للطباعة وحدها */
+  Object.defineProperty(w, 'innerWidth', { value: 1, configurable: true });
   w.dispatchEvent(new w.Event('resize'));
   const s = parseFloat(sec.getAttribute('data-printfit'));
   const availH = 646 - 34; /* حشوات jsdom صفر + احتياطي الرقم */

@@ -349,6 +349,7 @@
       /* HTML محفوظ بملاءمة طباعة (1.48): أغلفة .pfit وقياسها عرض
          حفظ فقط، تُفكّ عند الاستيراد فلا يصغّر الكتاب مرتين */
       doc.documentElement.classList.remove('printfit');
+      doc.documentElement.classList.remove('screenfit');
       doc.querySelectorAll('.pfit').forEach(function (pf) {
         while (pf.firstChild) pf.parentNode.insertBefore(pf.firstChild, pf);
         pf.remove();
@@ -2783,6 +2784,38 @@
     settings.readTheme = prevRead;
     toast('حُفظ «' + book.title + '» في مكتبتك');
     openBook(id);
+  };
+  /* إعادة ضبط «صناعة كتاب» بأمر Hilal (1.49): تفرّغ المحرر
+     والعنوان والمؤلف وكلمات المراجعة والمعاينة وتعيد القالب
+     لحالته الأولى، بتأكيد قبل المسح إن كان فيه نص، دون مساس
+     بكتب المكتبة ولا مسودات «اكتب كتابك» */
+  function resetMaker() {
+    $('mkTitle').value = '';
+    $('mkAuthor').value = '';
+    $('mkTheme').value = 'desert';
+    setMkText('');
+    $('ocrReview').innerHTML = '';
+    $('mkPreviewBox').innerHTML = '';
+    toast('أُعيد ضبط صناعة الكتاب؛ المحرر فارغ كما بدأ');
+  }
+  $('mkReset').onclick = function () {
+    var hasContent = $('mkText').value.trim() || $('mkTitle').value.trim() ||
+      $('mkAuthor').value.trim() || $('ocrReview').innerHTML.trim() ||
+      $('mkPreviewBox').innerHTML.trim();
+    if (!hasContent) { resetMaker(); return; }
+    openSheet('<h3>إعادة ضبط صناعة الكتاب؟</h3>' +
+      '<p class="note" style="padding:0">سيُمسح النص والعنوان وكلمات ' +
+      'المراجعة من هذا القسم ويعود فارغًا كما بدأ. كتب مكتبتك ' +
+      'ومسودات «اكتب كتابك» لا تُمسّ.</p>' +
+      '<div class="row" style="padding:0">' +
+      '<button class="btn" id="mkResetYes">نعم، إعادة الضبط</button>' +
+      '<button class="btn alt" id="mkResetNo">إلغاء</button></div>',
+      function (sheet) {
+        sheet.querySelector('#mkResetNo').onclick = closeSheet;
+        sheet.querySelector('#mkResetYes').onclick = function () {
+          closeSheet(); resetMaker();
+        };
+      });
   };
 
   /* ---------- الإعدادات ---------- */
