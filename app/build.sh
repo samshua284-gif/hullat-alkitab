@@ -1,15 +1,14 @@
 #!/bin/bash
 # بناء حُلّة الكتاب يدويًا: aapt2 + javac + d8 + zipalign + apksigner
 set -euo pipefail
-export PATH="$HOME/jdk/bin:$PATH"
-SDK="$HOME/android-sdk"
+SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
 BT="$SDK/build-tools/34.0.0"
 ANDROID_JAR="$SDK/platforms/android-34/android.jar"
-SRC="$HOME/workspace/hullat-alkitab/app"
-WORK="$HOME/workspace/hullat-alkitab-app"
+SRC="${SRC_DIR:-$HOME/workspace/hullat-alkitab/app}"
+WORK="${WORK_DIR:-$HOME/workspace/hullat-alkitab-app}"
 BUILD="$WORK/build"
-DEPS="$WORK/deps"
-OUT="$WORK/hullat-alkitab-1.47.apk"
+DEPS="${DEPS_DIR:-$WORK/deps}"
+OUT="${APK_OUT:-$WORK/hullat-alkitab-1.47.apk}"
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD/assets/www" "$BUILD/assets/tessdata" "$BUILD/classes" "$BUILD/dex" "$BUILD/lib"
@@ -17,8 +16,8 @@ mkdir -p "$BUILD/assets/www" "$BUILD/assets/tessdata" "$BUILD/classes" "$BUILD/d
 # الأصول: واجهة + كتابان + خط + بيانات OCR العربية
 cp -r "$SRC/assets/www/." "$BUILD/assets/www/"
 mkdir -p "$BUILD/assets/www/fonts"
-cp /usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf "$BUILD/assets/www/fonts/"
-cp /usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf "$BUILD/assets/www/fonts/"
+cp "$SRC/assets/www/fonts/NotoNaskhArabic-Regular.ttf" "$BUILD/assets/www/fonts/"
+cp "$SRC/assets/www/fonts/NotoNaskhArabic-Bold.ttf" "$BUILD/assets/www/fonts/"
 cp "$DEPS/ara.traineddata" "$BUILD/assets/tessdata/"
 
 # مكتبة Tesseract: classes + مكتبات ARM فقط
