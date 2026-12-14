@@ -752,7 +752,7 @@
     }
     if (pdfSwipe.dragging) {
       if (ev.cancelable) ev.preventDefault();
-      var dir = dx > 0 ? 1 : -1;
+      var dir = dx < 0 ? 1 : -1;
       if (dir !== pdfSwipe.dir) { pdfSwipe.dir = dir; showPdfNeighbor(dir); }
       pdfSwipe.dx = dx;
       /* الصفحة تتبع الإصبع لحظة بلحظة والمجاورة تنزلق معها */
@@ -769,7 +769,7 @@
     var sw = pdfSwipe;
     pdfSwipe = null;
     if (sw.dragging && sw.scale <= 1) {
-      var dir = dx > 0 ? 1 : -1;
+      var dir = dx < 0 ? 1 : -1;
       /* سرعة الإفلات من آخر نقاط اللمس: تمريرة سريعة قصيرة تقلّب أيضًا */
       var pts = sw.pts, vx = 0;
       if (pts.length > 1) {
@@ -938,29 +938,17 @@
   }
   /* تصحيح تلقائي صارم للكلمات منخفضة الثقة + جمع الباقي للمراجعة */
   function correctOcrText(text, lowWords) {
-    var dict = window.HULLAT_DICT || {};
-    var fixed = 0, review = {}, seen = {};
+    /* لا نستبدل كلمة OCR تلقائيًا بمرشّح قاموسي؛ فقد تكون الكلمة
+       صحيحة أو اسمًا/مصطلحًا غير موجود في القاموس. نحافظ على النص
+       المستخرج حرفيًا، ونعرض الكلمات منخفضة الثقة للمراجعة اليدوية. */
+    var review = {}, seen = {};
     (lowWords || []).forEach(function (w) {
       var bare = bareWord(w);
-      if (bare.length < 3 || dictHas(bare) || seen[bare]) return;
+      if (!bare || seen[bare]) return;
       seen[bare] = 1;
-      var cand = dictCandidates(bare);
-      if (cand.length >= 1) {
-        /* قياس 1.13: المرشّحة الأعلى تكرارًا مع قاموس أوسع.
-           قياس 1.47 على 11 صفحة حقيقية: قبول مرشّحة التكرار 1
-           (كلمة وردت مرة في الكتابين) مع قائمة ثقة <80 رفع F1
-           من 47.8 إلى 50.2 بصفر إفساد؛ مسافة تحرير 2 خفضته
-           إلى 50.4 على مجموعة 1.13 فلم تُعتمد */
-        var re = new RegExp('(^|\\s)' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)', 'g');
-        var before = text;
-        text = text.replace(re, '$1' + cand[0]);
-        if (text !== before) fixed++;
-        else review[w] = cand.slice(0, 4);
-      } else {
-        review[w] = [];
-      }
+      review[w] = dictCandidates(bare).slice(0, 4);
     });
-    return { text: text, fixed: fixed, review: review };
+    return { text: String(text || ''), fixed: 0, review: review };
   }
   /* مراجعة صادقة: كلمات مشكوك فيها مميزة، نقرة تعرض بدائل قريبة */
   function renderOcrReview(review) {
@@ -1054,6 +1042,7 @@
       if (corrected.fixed) toast('صُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة معجميًا');
       if (!text) { toast('لم يخرج نص صالح للتنضيد من هذا الكتاب'); return; }
       var book = E.parseText(text, { title: meta.title, author: 'من كتاب مصوّر' });
+      book.readerPaged = true;
       var id = addBookToLibrary(book);
       if (window.Android && Android.pdfOcrDone) Android.pdfOcrDone(meta.id);
       toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك؛ راجعه وصحّح ما أخطأت فيه القراءة');
@@ -1421,13 +1410,19 @@
   function isWriterBook() {
     return !!(cur && isWriterHtml(cur.html));
   }
+  function isPagedBook() {
+    if (!cur) return false;
+    if (isWriterBook()) return true;
+    return /<body[^>]*data-reader-paged=["']1["']/i.test(cur.html || '');
+  }
   function setupPagedReader() {
     paged = null;
     $('bookBody').classList.remove('paged');
     $('view-reader').classList.remove('paged');
     applyPagedZoom();
-    if (!isWriterBook()) return;
+    if (!isPagedBook()) return;
     var body = $('bookBody');
+    if (isWriterBook()) {
     /* كتبه المنضّدة قبل 1.17 فيها عنوان تلقائي «الصفحة ١» فوق
        المحتوى وفي الفهرس: يُحذف عند الفتح بلا إعادة تنضيد */
     body.querySelectorAll('section.writer-chapter > h2.ch').forEach(function (h) {
@@ -1463,6 +1458,7 @@
       if (kicker && author) frame.insertBefore(kicker, author);
       if (orns.length && h1) h1.after(orns[0]);
     }
+    }
     var children = Array.prototype.slice.call(body.children)
       .filter(function (el) { return el.tagName !== 'STYLE'; });
     if (!children.length) return;
@@ -1482,14 +1478,13 @@
       scaleWrap.appendChild(child);
       fit.appendChild(scaleWrap);
       page.appendChild(fit);
-      if (child.classList && child.classList.contains('writer-chapter')) {
-        chapterNo++;
-        if (child.style.backgroundColor) page.style.background = child.style.backgroundColor;
-        var num = document.createElement('div');
-        num.className = 'wpage-num';
-        num.textContent = E.toArabicDigits(chapterNo);
-        page.appendChild(num);
-      }
+      if (child.classList && child.classList.contains('writer-chapter') && child.style.backgroundColor)
+        page.style.background = child.style.backgroundColor;
+      chapterNo++;
+      var num = document.createElement('div');
+      num.className = 'wpage-num';
+      num.textContent = E.toArabicDigits(chapterNo);
+      page.appendChild(num);
       return page;
     });
     body.classList.add('paged');
@@ -1680,7 +1675,7 @@
       pagedSwipe.dx = dx; pagedSwipe.dy = dy;
       applyPagedZoom();
       if (Math.abs(pagedSwipe.overX) > 4) {
-        var pdir = pagedSwipe.overX > 0 ? 1 : -1;
+        var pdir = pagedSwipe.overX < 0 ? 1 : -1;
         if (pdir !== pagedSwipe.dir) { pagedSwipe.dir = pdir; showPagedNeighbor(pdir); }
         var W = $('bookBody').clientWidth || window.innerWidth || 400;
         if (paged.neighbor) {
@@ -1695,7 +1690,7 @@
       pagedSwipe.dragging = true;
     if (pagedSwipe.dragging) {
       if (ev.cancelable) ev.preventDefault();
-      var dir = dx > 0 ? 1 : -1; /* يمينًا التالية ويسارًا السابقة كالمستورد */
+      var dir = dx < 0 ? 1 : -1; /* العربية: السحب لليسار التالية، ولليمين السابقة */
       if (dir !== pagedSwipe.dir) { pagedSwipe.dir = dir; showPagedNeighbor(dir); }
       pagedSwipe.dx = dx;
       dragPaged(dx, dir);
@@ -1718,7 +1713,7 @@
       return;
     }
     suppressClickUntil = Date.now() + 500;
-    var dir = dx > 0 ? 1 : -1;
+    var dir = dx < 0 ? 1 : -1;
     var pts = sw.pts, vx = 0;
     if (pts.length > 1) {
       var a = pts[0], b = pts[pts.length - 1];
@@ -2649,6 +2644,7 @@
             title: root, author: 'من ويكي مصدر',
             firstChapter: chapters ? 'مقدمة الكتاب' : 'بداية الكتاب'
           });
+          book.readerPaged = true;
           var id = addBookToLibrary(book);
           toast('أُضيف «' + root + '» إلى مكتبتك منضّدًا' +
             (chapters ? ' بفصوله ' + E.toArabicDigits(chapters) : '') +
