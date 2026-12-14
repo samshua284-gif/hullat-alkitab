@@ -493,13 +493,25 @@ public class MainActivity extends Activity {
         File tessDir = new File(getFilesDir(), "tessdata");
         if (!tessDir.exists()) tessDir.mkdirs();
         File dataFile = new File(tessDir, "ara.traineddata");
-        if (!dataFile.exists()) {
+        /* لا نثق بملف لغة قديم أو ناقص من تثبيت سابق: نطابق حجمه
+           مع نسخة التطبيق ونستبدله عند اختلافه قبل تهيئة Tesseract. */
+        int bundledLength;
+        try (InputStream asset = getAssets().open("tessdata/ara.traineddata")) {
+            bundledLength = asset.available();
+        }
+        if (!dataFile.exists() || dataFile.length() != bundledLength) {
+            File temp = new File(tessDir, "ara.traineddata.tmp");
             try (InputStream in = getAssets().open("tessdata/ara.traineddata");
-                 OutputStream out = new FileOutputStream(dataFile)) {
+                 OutputStream out = new FileOutputStream(temp)) {
                 byte[] buf = new byte[16384]; int n;
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
             }
+            if (dataFile.exists() && !dataFile.delete()) throw new Exception("تعذّر استبدال ملف اللغة العربية");
+            if (!temp.renameTo(dataFile)) throw new Exception("تعذّر تثبيت ملف اللغة العربية");
         }
+        if (!dataFile.exists() || dataFile.length() < 1024 * 1024)
+            throw new Exception("ملف اللغة العربية ناقص أو تالف");
         TessBaseAPI api = new TessBaseAPI();
         if (!api.init(getFilesDir().getAbsolutePath(), "ara")) return null;
         /* قياس على صفحات حقيقية (مقامات مصوّرة قديمة ومنضّدة حديثة):
@@ -832,7 +844,7 @@ public class MainActivity extends Activity {
            1.11: نصف صفحة 31 من «رسالة من غريق» مفقود). مجلد جديد بإصدار
            الإعدادات الحالية (معالجة 1.5 + عتبة 10 + ترتيب كتل) يعيد قراءة
            الصفحات مرة واحدة بالإعدادات المقاسة ولا يمسّ القديم. */
-        File dir = new File(new File(getFilesDir(), "ocr-v7"),
+        File dir = new File(new File(getFilesDir(), "ocr-v8"),
             id.replaceAll("[^A-Za-z0-9_-]", "_"));
         if (!dir.exists()) dir.mkdirs();
         return dir;
