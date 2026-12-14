@@ -826,15 +826,17 @@
      لأن ذلك كان يسبب بتر المتن عند النسخ والتنضيد. نقتصر على توحيد المسافات
      وإزالة الفراغات الزائدة مع إبقاء ترتيب النص ومحتواه كما أخرجه المحرك. */
   function cleanOcrText(raw) {
+    /* توحيد فواصل الأسطر الفعلية؛ الإصدار السابق كان يبحث عن
+       الشرطة العكسية والحرف n بدل فاصل السطر، فيفسد إخراج OCR
+       في نسخ الصفحة وتحويل PDF وقراءة الصور المتعددة. */
     return String(raw || '')
-      .replace(/\\r\\n?/g, '\\n')
-      .split('\\n')
-      .map(function (line) { return line.replace(/[ \\t]+/g, ' ').trim(); })
-      .join('\\n')
-      .replace(/\\n{3,}/g, '\\n\\n')
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map(function (line) { return line.replace(/[ \t]+/g, ' ').trim(); })
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
       .trim();
   }
-
 
   /* وصل أسطر الفقرة الواحدة في جمل متصلة كما في الأصل لنسخ النص:
      فواصل أسطر الصفحة المطبوعة ليست فواصل جمل، وبقاؤها يكسّر الجملة
@@ -1042,7 +1044,7 @@
       if (corrected.fixed) toast('صُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة معجميًا');
       if (!text) { toast('لم يخرج نص صالح للتنضيد من هذا الكتاب'); return; }
       var book = E.parseText(text, { title: meta.title, author: 'من كتاب مصوّر' });
-      book.readerPaged = true;
+      /* اترك نص OCR في تدفق عربي متصل بدل تحويل كل فقرة إلى صفحة. */
       var id = addBookToLibrary(book);
       if (window.Android && Android.pdfOcrDone) Android.pdfOcrDone(meta.id);
       toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك؛ راجعه وصحّح ما أخطأت فيه القراءة');
