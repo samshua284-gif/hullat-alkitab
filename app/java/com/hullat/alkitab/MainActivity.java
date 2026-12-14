@@ -890,7 +890,8 @@ public class MainActivity extends Activity {
     private int ocrDoneCount(String id) {
         String[] names = ocrDir(id).list();
         int n = 0;
-        if (names != null) for (String name : names) if (name.endsWith(".txt")) n++;
+        if (names != null) for (String name : names)
+            if (name.endsWith(".txt") && hasUsableOcrCache(new File(ocrDir(id), name))) n++;
         return n;
     }
 
