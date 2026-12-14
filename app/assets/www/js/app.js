@@ -1812,6 +1812,10 @@
               zoom: 1, tx: 0, ty: 0, writer: writer,
               virtual: !writer && pages.length > 60,
               bookId: cur ? cur.id : null };
+    /* قياس الشاشة وقت التصفيح: به يميّز resize التدوير من أشرطة
+       النظام (1.55)، ولا يطلق أول resize تصفيحًا ثانيًا */
+    pagedW = window.innerWidth; pagedH = window.innerHeight;
+    pagedSize = pagedW + 'x' + pagedH;
     if (anchorEl) {
       var ai = pagedIndexOf(anchorEl);
       if (ai >= 0) paged.idx = ai;
@@ -2103,16 +2107,33 @@
     }
     pagedSwipe = null;
   });
-  /* تدوير الهاتف أو تغيّر ارتفاع الشاشة: إعادة ملاءمة الصفحات */
-  var pagedResizeT = null, pagedSize = '';
+  /* تدوير الهاتف: إعادة تصفيح. أما تغيّر الارتفاع وحده فهو غالبًا
+     إخفاء أشرطة النظام وإظهارها بنقرة القراءة (1.55): إعادة
+     التصفيح الكاملة عندها علّقت «التاريخ الكبير» وأخرجت التطبيق،
+     لأنها تعيد تركيب آلاف الصفحات وحزمها عند كل نقرة. الصفحات
+     حُزمت لارتفاع الأشرطة الظاهرة فتدخل في الارتفاع الأكبر بعد
+     إخفائها بلا قصّ، فتكفي ملاءمة خفيفة للحالية والمجاورة.
+     إعادة التصفيح لتغيّر العرض (تدوير) وحده، أو لانهيار الارتفاع
+     انهيارًا كبيرًا في كتاب صغير تصفيحه رخيص. */
+  var pagedResizeT = null, pagedSize = '', pagedW = 0, pagedH = 0;
   window.addEventListener('resize', function () {
     if (!paged || currentView !== 'reader') return;
     if (paged.writer) { fitPagedPages(); return; }
-    var size = window.innerWidth + 'x' + window.innerHeight;
+    var w = window.innerWidth, h = window.innerHeight;
+    var size = w + 'x' + h;
     if (size === pagedSize) return;
+    var widthChanged = pagedW && w !== pagedW;
+    var heightCollapsed = pagedH && Math.abs(h - pagedH) > pagedH * 0.35 &&
+      paged.pages.length <= 60;
     pagedSize = size;
     clearTimeout(pagedResizeT);
-    pagedResizeT = setTimeout(function () { setupPagedReader(true); }, 250);
+    if (widthChanged || heightCollapsed) {
+      pagedResizeT = setTimeout(function () { setupPagedReader(true); }, 250);
+    } else {
+      /* أشرطة نظام تخفي وتظهر: ملاءمة خفيفة فورية لا تصفيح */
+      fitPagedPages();
+      pagedResizeT = setTimeout(fitPagedPages, 320);
+    }
   });
 
   /* opts.fromStart: الفتح فور التنضيد يبدأ من أول الكتاب (الغلاف
