@@ -106,18 +106,18 @@ const swipe = async (w, stage, dx) => {
   await swipe(w, body, 140);
   ok(paged().idx === 3, 'بعد إغلاق التصحيح التقليب يعمل فورًا');
 
-  // التمرير العمودي (كتاب تراثي): التصحيح لا يحجب النقرة ولا التمرير
+  // كتاب تراثي (1.53): صفحات تُقلَّب أفقيًا والتصحيح يعمل فيها
   w.HullatApp.openBook('shamail');
   await sleep(30);
-  ok(!paged(), 'الكتاب التراثي بتمريره العمودي المعتاد');
+  ok(paged() && !paged().writer, 'الكتاب التراثي صفحات تُقلَّب أفقيًا');
   d.getElementById('rEdit').click();
-  ok(body.classList.contains('editing'), 'تصحيح الكتاب العمودي مفتوح');
+  ok(body.classList.contains('editing'), 'تصحيح الكتاب التراثي مفتوح');
   const hp = body.querySelector('p');
   hp.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   ok(d.getElementById('sheet').classList.contains('on'),
-     'نقرة فقرة الكتاب العمودي تفتح التصحيح');
+     'نقرة فقرة الكتاب التراثي تفتح التصحيح');
   d.getElementById('rEdit').click();
-  ok(!body.classList.contains('editing'), 'أُغلق تصحيح الكتاب العمودي بلا تجميد');
+  ok(!body.classList.contains('editing'), 'أُغلق تصحيح الكتاب التراثي بلا تجميد');
 
   console.log(fail ? ('FAILURES: ' + fail) : 'ALL PASS');
   process.exit(fail ? 1 : 0);

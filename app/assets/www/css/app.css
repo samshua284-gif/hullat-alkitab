@@ -221,3 +221,8 @@ button:disabled{opacity:.45}
 
 .kickerpick label{flex:1;display:flex;align-items:center;gap:6px;padding:7px 10px;border:1.5px solid var(--gold);border-radius:10px;background:var(--card);font-size:14px;cursor:pointer;-webkit-user-select:none;user-select:none}
 .kickerpick input[type=radio]{width:18px;height:18px;accent-color:var(--accent);flex:none}
+/* 1.53: كل كتاب منضّد صفحات تُقلَّب أفقيًا — فهرسه وعناوينه داخل
+   صفحاتها بلا هوامش تمرير عمودي تدفع المحتوى خارج الصفحة */
+#bookBody.paged .toc h2,#bookBody.paged h2.toc-title{margin-top:0!important;padding-top:0!important;border-top:none!important}
+#bookBody.paged .wpage-scale>h2:first-child{margin-top:0}
+#bookBody.paged .toc ol,#bookBody.paged ul.toc{margin-bottom:0}

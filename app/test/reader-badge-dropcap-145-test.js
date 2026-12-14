@@ -104,20 +104,15 @@ function boot(mem) {
       .some(p => /^\s*(فصل|باب)\s*[:：]/.test(p.textContent)),
     'لا فاء كبيرة ملوّنة: لا p.first تبدأ بـ«فصل:» في القارئ');
 
-  /* الشارة تظهر ثم تختفي وحدها، وتعود عند التمرير */
+  /* 1.53: أرقام الصفحات تحت صفحاتها المقلّبة، وشارة التمرير
+     العمودي لا تظهر ولا تحجب آخر سطر */
   const badge = d.getElementById('readerPageBadge');
-  ok(badge && badge.classList.contains('on'),
-    'شارة الصفحة ظاهرة عند الفتح: ' + (badge && badge.textContent));
-  await sleep(1000);
-  ok(badge.classList.contains('on'), 'الشارة باقية بعد ثانية');
-  await sleep(1900);
-  ok(!badge.classList.contains('on'),
-    'الشارة اختفت وحدها بعد نحو ٢٫٥ ثانية فلا تحجب آخر سطر');
-  w.dispatchEvent(new w.Event('scroll'));
-  await sleep(30);
-  ok(badge.classList.contains('on'), 'الشارة عادت عند التمرير');
+  ok(badge && !badge.classList.contains('on'),
+    'شارة التمرير العمودي مخفية في نمط الصفحات');
+  ok(body.querySelectorAll('.wpage-num').length > 3,
+    'أرقام الصفحات ظاهرة تحت صفحاتها');
   await sleep(2700);
-  ok(!badge.classList.contains('on'), 'واختفت وحدها من جديد بعد التمرير');
+  ok(!badge.classList.contains('on'), 'والشارة باقية مخفية لا تحجب شيئًا');
 
   console.log(fail ? ('FAILURES: ' + fail) : 'ALL PASS');
   process.exit(fail ? 1 : 0);

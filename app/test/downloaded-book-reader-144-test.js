@@ -78,33 +78,34 @@ function boot(mem) {
 
   ok(d.getElementById('view-reader').classList.contains('on'), 'الكتاب المنزّل فُتح في القارئ');
   const body = d.getElementById('bookBody');
-  ok(!body.classList.contains('paged'),
-    'الكتاب المنزّل لا يدخل نمط صفحات الكاتب رغم عبارة «من تأليف الكاتب» في متنه');
-  ok(!body.querySelector('.wpage'),
-    'لا صفحات مُصغَّرة بملاءمة الشاشة تضيّق العمود');
+  /* 1.53 بأمر Hilal: المنزّل صفحات تُقلَّب أفقيًا كالمستورد
+     وكتاب الكاتب، لكن بتصفيح شاشة لا بتصغير عمود ضيق (عيب 1.44) */
+  ok(body.classList.contains('paged') && w.HullatApp.getPaged() &&
+     !w.HullatApp.getPaged().writer,
+    'الكتاب المنزّل صفحات تُقلَّب أفقيًا لا نمط صفحات الكاتب');
+  ok(body.querySelectorAll('.wpage').length > 6,
+    'صفحات شاشة محزومة بقياسها: ' + body.querySelectorAll('.wpage').length);
   ok(body.querySelectorAll('h2.ch').length === 3,
     'فصوله الثلاثة عناوين في التمرير: ' + body.querySelectorAll('h2.ch').length);
   const paras = body.querySelectorAll('p');
-  ok(paras.length >= 6 && paras[0].textContent.length > 1000,
-    'فقراته الطويلة كاملة في متن الصفحة لا مقصوصة');
+  ok(paras.length >= 6 && body.textContent.length > 10000,
+    'فقراته الطويلة كاملة مقسّمة على الصفحات لا مقصوصة');
   /* إضافة Hilal: لا فصل وحيد في صفحة وبقية الصفحة فراغ — عنوان
      الفصل يليه متنه متصلًا في التمرير نفسه */
   const heads = [...body.querySelectorAll('h2.ch')];
   ok(heads.every(h => h.nextElementSibling &&
-      h.nextElementSibling.tagName === 'P' &&
-      h.nextElementSibling.textContent.length > 500),
-    'كل عنوان فصل يليه متنه متصلًا بلا صفحة فراغ بعده');
+      h.nextElementSibling.tagName === 'P'),
+    'كل عنوان فصل يليه متنه في صفحته بلا فراغ وحيد بعده');
   const style = body.querySelector('style').textContent;
-  ok(!/\.wpage|scale\(/.test(style), 'لا تصغير ملاءمة في أنماط القارئ لهذا الكتاب');
+  ok(!/scale\(0\.[0-4]/.test(style), 'لا تصغير يضيّق العمود في أنماط القارئ');
 
   /* أرقام الصفحات ظاهرة أثناء القراءة */
   const badge = d.getElementById('readerPageBadge');
-  ok(!!badge, 'شارة أرقام الصفحات موجودة في القارئ');
-  ok(badge && badge.classList.contains('on'), 'الشارة ظاهرة عند فتح الكتاب المنزّل');
-  ok(badge && /صفحة\s*[٠-٩]+\s*من\s*[٠-٩]+/.test(badge.textContent),
-    'الشارة تقول صفحة كذا من كذا: ' + (badge && badge.textContent));
-  ok(badge && /الفصل\s*[٠-٩]+\s*من\s*٣/.test(badge.textContent),
-    'الشارة تقول الفصل كذا من ٣: ' + (badge && badge.textContent));
+  ok(!!badge && !badge.classList.contains('on'),
+    'شارة التمرير العمودي لا تزاحم أرقام الصفحات المقلّبة');
+  const nums = [...body.querySelectorAll('.wpage-num')];
+  ok(nums.length > 6 && nums[0].textContent === '١',
+    'رقم كل صفحة ظاهر تحتها في دائرته');
 
   /* ترقيم الفهرس */
   ok(/counter\(/.test(style) && /\.toc/.test(style),
