@@ -89,7 +89,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(ocrId === 'pdfTest1', 'زر التحويل نادى OCR على ملف الكتاب');
   ok(books().length === 2 && books()[0].html && books()[0].html.includes('باب الأول'),
      'ناتج OCR صار كتابًا منضّدًا في المكتبة');
-  ok(d.getElementById('view-reader').classList.contains('on'), 'الكتاب المنضّد فُتح في القارئ');
+  /* 1.61: نهاية التحويل مكتبتي والكتاب فيها، لا فتحه مصفّحًا دفعة واحدة */
+  ok(d.getElementById('view-home').classList.contains('on') &&
+     !d.getElementById('view-reader').classList.contains('on'),
+     'انتهى التحويل في مكتبتي والكتاب فيها');
   w.HullatBack();
 
   // استيراد نصي يُنضَّد

@@ -954,13 +954,10 @@
   });
   /* تنظيف ناتج قراءة الصفحات المصوّرة: حذف أسطر الهراء (أرقام ورموز بلا عربية
      كافية) حتى لا تتحول عناوين وفصولًا مشوّهة في الكتاب المنضّد */
-  function cleanOcrText(raw) {
-    var lines = String(raw || '').split('\n');
-    var kept = [];
-    var SHORT_OK = { 'و': 1, 'في': 1, 'من': 1, 'ما': 1, 'لا': 1, 'أن': 1, 'إن': 1, 'على': 1, 'إلى': 1, 'هو': 1, 'هي': 1, 'ذو': 1, 'كل': 1, 'بعد': 1 };
-    lines.forEach(function (line) {
+  var OCR_SHORT_OK = { 'و': 1, 'في': 1, 'من': 1, 'ما': 1, 'لا': 1, 'أن': 1, 'إن': 1, 'على': 1, 'إلى': 1, 'هو': 1, 'هي': 1, 'ذو': 1, 'كل': 1, 'بعد': 1 };
+  function cleanOcrLine(line) {
       var t = line.trim();
-      if (!t) { kept.push(''); return; }
+      if (!t) return '';
       /* كلمات فيها أرقام مختلطة بحروف: هراء قراءة، تُحذف من السطر */
       var toks = t.split(/\s+/).filter(function (tok) {
         return !(/[0-9٠-٩]/.test(tok) && /[ء-يٮ-ۓA-Za-z]/.test(tok)) &&
@@ -969,24 +966,46 @@
       t = toks.join(' ');
       var arabic = (t.match(/[ء-يٮ-ۓ]/g) || []).length;
       var letters = (t.match(/[ء-يٮ-ۓA-Za-z]/g) || []).length;
-      if (arabic < 3) return;
-      if (letters && arabic / letters < 0.6) return;
+      if (arabic < 3) return null;
+      if (letters && arabic / letters < 0.6) return null;
       var words = t.split(/\s+/).filter(function (w) { return /[ء-يٮ-ۓ]/.test(w); });
       /* كلمة واحدة حقيقية (عنوان أو آخر سطر: «بلغت») تبقى؛ قياس 1.7:
          حذفها كان يقطع أسطرًا صحيحة، والهراء الصرف تحذفه القواعد الأخرى */
       if (words.length < 2 &&
-          !(words.length === 1 && (words[0].match(/[ء-يٮ-ۓ]/g) || []).length >= 3)) return;
+          !(words.length === 1 && (words[0].match(/[ء-يٮ-ۓ]/g) || []).length >= 3)) return null;
       /* سطر أغلب كلماته حرف أو حرفان ليست كلمات عربية قصيرة معروفة: هراء.
          العتبة 0.6 لا 0.4 (قياس 1.7: 0.4 حذفت أسطرًا حقيقية منخفضة الثقة) */
       var tiny = words.filter(function (w) {
         var bare = w.replace(/[ً-ٰٟ]/g, '').replace(/[^ء-يٮ-ۓ]/g, '');
         /* هراء: كلمة قصيرة مجهولة أو حرف واحد مكرر (ووو، ههه) */
-        return (bare.length <= 2 && !SHORT_OK[bare]) || /^(.)\1+$/.test(bare);
+        return (bare.length <= 2 && !OCR_SHORT_OK[bare]) || /^(.)\1+$/.test(bare);
       }).length;
-      if (words.length >= 4 && tiny / words.length > 0.6) return;
-      kept.push(t.replace(/\s+/g, ' '));
+      if (words.length >= 4 && tiny / words.length > 0.6) return null;
+      return t.replace(/\s+/g, ' ');
+  }
+  function cleanOcrText(raw) {
+    var kept = [];
+    String(raw || '').split('\n').forEach(function (line) {
+      var k = cleanOcrLine(line);
+      if (k !== null) kept.push(k);
     });
     return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  /* 1.61: تنظيف مقسّم أسطرًا أسطرًا بنبضات متنازلة */
+  function cleanOcrTextAsync(raw, isCancelled, onProgress, done) {
+    var lines = String(raw || '').split('\n'), kept = [], i = 0;
+    var tick = function () {
+      if (isCancelled && isCancelled()) { done(null); return; }
+      var end = Math.min(lines.length, i + 400);
+      for (; i < end; i++) {
+        var k = cleanOcrLine(lines[i]);
+        if (k !== null) kept.push(k);
+      }
+      if (onProgress) onProgress(i, lines.length);
+      if (i < lines.length) { setTimeout(tick, 0); return; }
+      done(kept.join('\n').replace(/\n{3,}/g, '\n\n').trim());
+    };
+    setTimeout(tick, 0);
   }
 
 
@@ -1157,9 +1176,32 @@
       for (; i < end; i++) ocrPlanWord(plan, list[i]);
       if (onProgress) onProgress(i, list.length);
       if (i < list.length) { setTimeout(step, 0); return; }
-      done(applyOcrPlan(text, plan));
+      /* 1.61: تجميع النص المصحّح نفسه مقسّم، لا كتلة أخيرة متزامنة
+         بعد «رُوجعت ٩٧٣ من ٩٧٣» تجمّد الهاتف وتميت الإلغاء */
+      applyOcrPlanAsync(text, plan, isCancelled,
+        function () { if (onProgress) onProgress(list.length, list.length, 'apply'); },
+        done);
     };
     setTimeout(step, 0);
+  }
+  function applyOcrPlanAsync(text, plan, isCancelled, onProgress, done) {
+    var toks = String(text || '').split(/(\s+)/), out = [], replaced = {}, i = 0;
+    var tick = function () {
+      if (isCancelled && isCancelled()) { done(null); return; }
+      var end = Math.min(toks.length, i + 4000);
+      for (; i < end; i++) {
+        var rep = plan.fix[toks[i]];
+        if (rep) { replaced[toks[i]] = 1; out.push(rep); }
+        else out.push(toks[i]);
+      }
+      if (onProgress) onProgress(i, toks.length);
+      if (i < toks.length) { setTimeout(tick, 0); return; }
+      Object.keys(plan.fix).forEach(function (w) {
+        if (!replaced[w]) plan.review[w] = plan.cands[w].slice(0, 4);
+      });
+      done({ text: out.join(''), fixed: Object.keys(replaced).length, review: plan.review });
+    };
+    setTimeout(tick, 0);
   }
   /* مراجعة صادقة: كلمات مشكوك فيها مميزة، نقرة تعرض بدائل قريبة */
   function renderOcrReview(review) {
@@ -1270,27 +1312,91 @@
       var parsed = parseOcrPayload(payload);
       correctOcrTextAsync(parsed.text, parsed.low,
         function () { return conv.cancelled; },
-        function (doneWords, totalWords) {
+        function (doneWords, totalWords, phase) {
           var l = $('ocrProgLabel');
-          if (l && totalWords) l.textContent = 'جارٍ التنضيد… رُوجعت ' +
-            E.toArabicDigits(doneWords) + ' من ' + E.toArabicDigits(totalWords) + ' كلمة مشكوك فيها';
+          if (!l) return;
+          l.textContent = phase === 'apply'
+            ? 'اكتملت مراجعة الكلمات، جارٍ تجميع النص المصحّح…'
+            : 'جارٍ التنضيد… رُوجعت ' + E.toArabicDigits(doneWords) +
+              ' من ' + E.toArabicDigits(totalWords) + ' كلمة مشكوك فيها';
         },
         function (corrected) {
           if (!corrected || conv.cancelled) { finishCancel(); return; }
-          /* تنفّس أخير قبل التجميع والحفظ والفتح حتى تُرسم الورقة ويعمل الإلغاء */
-          setTimeout(function () {
-            if (conv.cancelled) { finishCancel(); return; }
-            var text = cleanOcrText(corrected.text);
-            if (ocrConverting === conv) ocrConverting = null;
-            closeSheet();
-            if (corrected.fixed) toast('صُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة معجميًا');
-            if (!text) { toast('لم يخرج نص صالح للتنضيد من هذا الكتاب'); return; }
-            var book = E.parseText(text, { title: meta.title, author: 'من كتاب مصوّر' });
-            var id = addBookToLibrary(book);
-            if (window.Android && Android.pdfOcrDone) Android.pdfOcrDone(meta.id);
-            toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك؛ راجعه وصحّح ما أخطأت فيه القراءة');
-            openBook(id);
-          }, 0);
+          /* 1.61: ما بعد اكتمال مراجعة الكلمات كان كتلة متزامنة
+             واحدة — تنظيف النص كله وتحليله فصولًا وتجميع HTML
+             وحفظ ملفه وفهرسه وفتح الكتاب مصفّحًا — فتجمّد هاتف
+             Hilal عند «رُوجعت ٩٧٣ من ٩٧٣»، ومات إلغاء التحويل،
+             واستحال الرجوع لمكتبتي. الآن كل خطوة نبضات متنازلة
+             للواجهة بورقة حيّة تعلن مرحلتها، والإلغاء يعمل حتى
+             لحظة الإضافة للمكتبة، والنهاية مكتبتي والكتاب فيها
+             لا فتحه مصفّحًا كله دفعة واحدة. */
+          var setLabel = function (msg) {
+            var l = $('ocrProgLabel');
+            if (l) l.textContent = msg;
+          };
+          var cancelled = function () { return conv.cancelled; };
+          var entry = null;
+          var abort = function () {
+            if (entry) blobDelete(bookBlob(entry.id));
+            finishCancel();
+          };
+          setLabel('اكتملت مراجعة الكلمات، جارٍ تنظيف النص…');
+          cleanOcrTextAsync(corrected.text, cancelled, null, function (text) {
+            if (text === null || conv.cancelled) { abort(); return; }
+            if (!text) {
+              if (ocrConverting === conv) ocrConverting = null;
+              closeSheet();
+              toast('لم يخرج نص صالح للتنضيد من هذا الكتاب');
+              return;
+            }
+            setLabel('جارٍ بناء فصول الكتاب…');
+            E.parseTextAsync(text, { title: meta.title, author: 'من كتاب مصوّر' },
+              cancelled, null, function (book) {
+              if (!book || conv.cancelled) { abort(); return; }
+              setLabel('جارٍ تجميع صفحات الكتاب المنضّد…');
+              E.renderBookHTMLAsync(book, settings.readTheme, cancelled, null,
+                function (html) {
+                if (!html || conv.cancelled) { abort(); return; }
+                /* حفظ الفهرس لا يكتب سجل مكتبة ضخمًا: إن بقي ترحيل
+                   1.60 جاريًا انتظرناه نبضات متنازلة قبل الإضافة */
+                var waits = 0;
+                var saveStep = function () {
+                  if (conv.cancelled) { abort(); return; }
+                  if (migrationQueue.length && waits++ < 600) {
+                    setLabel('جارٍ حفظ الكتاب في مكتبتك…');
+                    setTimeout(saveStep, 50);
+                    return;
+                  }
+                  setLabel('جارٍ حفظ الكتاب في مكتبتك…');
+                  setTimeout(function () {
+                    if (conv.cancelled) { abort(); return; }
+                    entry = { id: 'u' + Date.now().toString(36),
+                      title: book.title, author: book.author };
+                    setBookHtml(entry, html);
+                    setTimeout(function () {
+                      /* آخر لحظة للإلغاء: قبل دخول الكتاب مكتبته */
+                      if (conv.cancelled) { abort(); return; }
+                      userBooks.unshift(entry);
+                      persistBooks();
+                      setTimeout(function () {
+                        if (window.Android && Android.pdfOcrDone)
+                          Android.pdfOcrDone(meta.id);
+                        if (ocrConverting === conv) ocrConverting = null;
+                        closeSheet();
+                        renderLibrary();
+                        show('home');
+                        toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك' +
+                          (corrected.fixed
+                            ? '؛ صُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة معجميًا'
+                            : '') + '؛ راجعه وصحّح ما أخطأت فيه القراءة');
+                      }, 0);
+                    }, 0);
+                  }, 0);
+                };
+                saveStep();
+              });
+            });
+          });
         });
     })) { ocrConverting = null; closeSheet(); toast('قراءة الصفحات متاحة في تطبيق الهاتف'); }
   }

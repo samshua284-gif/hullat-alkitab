@@ -142,7 +142,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(books.length === 2 && books[0].html.includes('المقامة البلخية'), 'التحويل الكامل صار كتابًا منضّدًا');
   ok(!books[0].html.includes('3335'), 'هراء الأرقام لم يدخل الكتاب المنضّد');
   ok(ocrDoneId === 'pdfBig', 'نصوص الصفحات المؤقتة حُذفت بعد إضافة الكتاب');
-  ok(d.getElementById('view-reader').classList.contains('on'), 'الكتاب المنضّد فُتح في القارئ');
+  /* 1.61: نهاية التحويل مكتبتي والكتاب فيها، لا فتحه مصفّحًا دفعة واحدة */
+  ok(d.getElementById('view-home').classList.contains('on') &&
+     !d.getElementById('view-reader').classList.contains('on'),
+     'انتهى التحويل في مكتبتي والكتاب فيها');
 
   console.log(fail ? ('FAILURES: ' + fail) : 'ALL PASS');
   process.exit(fail ? 1 : 0);

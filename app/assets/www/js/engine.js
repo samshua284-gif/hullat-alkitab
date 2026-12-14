@@ -94,7 +94,7 @@
   }
 
   /* تحليل النص الخام إلى كتاب منظّم */
-  function parseText(raw, opts) {
+  function createTextParser(raw, opts) {
     opts = opts || {};
     var text = String(raw || '').replace(/\r\n?/g, '\n');
     // إزالة علامات OpenITI إن وجدت
@@ -126,18 +126,18 @@
       if (h) { h.text = cleanPunctuation(h.text); h.isnad = cleanPunctuation(h.isnad); cur.blocks.push(h); }
       else cur.blocks.push({ type: 'p', text: joined });
     }
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
+    var i = 0;
+    function processLine(line) {
       var t = line.trim();
-      if (!t) { flushPara(); continue; }
+      if (!t) { flushPara(); return; }
       var head = headingOf(t);
-      if (head) { flushPara(); ensureChapter(cleanPunctuation(head)); continue; }
+      if (head) { flushPara(); ensureChapter(cleanPunctuation(head)); return; }
       var imgM = t.match(/^\[\[صورة:([A-Za-z0-9_-]+)\]\]$/);
       if (imgM) {
         flushPara();
         if (!cur) ensureChapter(opts.firstChapter || 'بداية الكتاب');
         cur.blocks.push({ type: 'image', id: imgM[1] });
-        continue;
+        return;
       }
       if (isVerseLine(t)) {
         flushPara();
@@ -146,12 +146,21 @@
         var last = cur.blocks[cur.blocks.length - 1];
         if (last && last.type === 'verse') last.lines.push(parts);
         else cur.blocks.push({ type: 'verse', lines: [parts] });
-        continue;
+        return;
       }
       // سطر حديث مرقّم يبدأ فقرة جديدة دائمًا
       if (/^\(?\s*[0-9٠-٩]{1,4}\s*[-.)]\s+/.test(t) && paraBuf.length) flushPara();
       paraBuf.push(t);
     }
+    return {
+      total: lines.length,
+      done: function () { return i; },
+      step: function (n) {
+        var end = Math.min(lines.length, i + n);
+        for (; i < end; i++) processLine(lines[i]);
+        return i >= lines.length;
+      },
+      result: function () {
     flushPara();
     chapters = chapters.filter(function (c) { return c.blocks.length; });
     if (!chapters.length) chapters = [{ title: 'بداية الكتاب', blocks: [{ type: 'p', text: cleanPunctuation(text) }] }];
@@ -162,6 +171,29 @@
       note: opts.note || 'نُسخة مُنضَّدة بخطٍّ واضح، بألوانٍ تليق بسردها',
       chapters: chapters
     };
+      }
+    };
+  }
+  function parseText(raw, opts) {
+    var parser = createTextParser(raw, opts);
+    parser.step(Infinity);
+    return parser.result();
+  }
+  /* 1.61: تحليل مقسّم دفعات متنازلة للواجهة: كتاب محوّل ٦٣ صفحة
+     كان يُحلَّل ويُجمَّع ويُحفظ ويُفتح كتلة متزامنة واحدة بعد اكتمال
+     مراجعة كلماته، فتجمّد الهاتف ومات زر الإلغاء واستحال الرجوع
+     لمكتبتي. الآن كل مرحلة نبضات صغيرة بينها تنفّس وإلغاء. */
+  function parseTextAsync(raw, opts, isCancelled, onProgress, done) {
+    var parser = null;
+    var tick = function () {
+      if (isCancelled && isCancelled()) { done(null); return; }
+      if (!parser) parser = createTextParser(raw, opts);
+      var finished = parser.step(600);
+      if (onProgress) onProgress(parser.done(), parser.total);
+      if (!finished) { setTimeout(tick, 0); return; }
+      done(parser.result());
+    };
+    setTimeout(tick, 0);
   }
 
   /* قواعد طباعة PDF (1.22): سبب الصفحات الفارغة الكثيرة أن الغلاف
@@ -324,36 +356,32 @@
   }
 
   /* HTML كامل للكتاب: غلاف + فهرس + فصول */
-  function renderBookHTML(book, theme) {
-    theme = theme || 'desert';
-    /* الفهرس بعناوين الكاتب فقط: صفحة بلا عنوان لا تدخله بعنوان
-       تلقائي «الصفحة ١» (شكوى Hilal في 1.17)، ولون عنوانها وحجمه
-       المستقلان يظهران في مدخلها بالفهرس كما في صفحتها */
-    var toc = book.chapters.map(function (c, i) {
-      if (!c.title) return '';
-      var vars = c.titleStyle
-        ? ' style="--ptc:' + esc(c.titleStyle.color) + ';--pts:' + (+c.titleStyle.size || 28) + 'px"' : '';
-      return '<li' + vars + '><a href="#ch' + (i + 1) + '"' +
-        (c.titleStyle ? ' class="toc-ptitle"' : '') + '>' + esc(c.title) + '</a></li>';
-    }).join('');
-    var body = book.chapters.map(function (c, i) {
-      var blocks = c.blocks.map(function (b, j) { return renderBlock(b, j === 0, book.images); }).join('\n');
-      /* لا عنوان تلقائي فوق محتوى الكاتب: إن كتب عنوان صفحة ظهر
-         عنوانه هو فقط، وإلا بدأت الصفحة بمحتواها مباشرة */
-      var head = (c.title
-        ? '<h2 class="ch' + (c.titleStyle ? ' ptitle' : '') + '"' +
-          (c.style || c.titleStyle ? '' : ' id="ch' + (i + 1) + '"') + '>' + esc(c.title) +
-          '<span class="orn">✦ ✦ ✦</span></h2>\n'
-        : '') + blocks + '\n<div class="end">❁ ❁ ❁</div>';
-      if (c.style || c.titleStyle)
-        return '<section class="writer-chapter" id="ch' + (i + 1) + '"' +
-          chapterStyleAttr(c) + '>' + head +
-          /* رقم الصفحة تحتها في PDF كما في القارئ (مخفي على الشاشة،
-             والقارئ يضع رقمه بنفسه) */
-          (book.writer ? '<div class="pnum">' + toArabicDigits(i + 1) + '</div>' : '') +
-          '</section>';
-      return head;
-    }).join('\n');
+  function tocItem(c, i) {
+    if (!c.title) return '';
+    var vars = c.titleStyle
+      ? ' style="--ptc:' + esc(c.titleStyle.color) + ';--pts:' + (+c.titleStyle.size || 28) + 'px"' : '';
+    return '<li' + vars + '><a href="#ch' + (i + 1) + '"' +
+      (c.titleStyle ? ' class="toc-ptitle"' : '') + '>' + esc(c.title) + '</a></li>';
+  }
+  function chapterOpen(c, i) {
+    var head = c.title
+      ? '<h2 class="ch' + (c.titleStyle ? ' ptitle' : '') + '"' +
+        (c.style || c.titleStyle ? '' : ' id="ch' + (i + 1) + '"') + '>' + esc(c.title) +
+        '<span class="orn">✦ ✦ ✦</span></h2>\n'
+      : '';
+    if (c.style || c.titleStyle)
+      return '<section class="writer-chapter" id="ch' + (i + 1) + '"' +
+        chapterStyleAttr(c) + '>' + head;
+    return head;
+  }
+  function chapterClose(c, i, book) {
+    var end = '\n<div class="end">❁ ❁ ❁</div>';
+    if (c.style || c.titleStyle)
+      return end + (book.writer ? '<div class="pnum">' + toArabicDigits(i + 1) + '</div>' : '') +
+        '</section>';
+    return end;
+  }
+  function assembleBookHTML(book, theme, toc, body) {
     /* كتب الكاتب: لا حرف أول مميز، وعنوان الصفحة وشعرها بلون
        الكاتب المختار لا بلون القالب، وعنوان الكتاب واسم الكاتب
        وعنوان الصفحة كلٌّ بلونه وحجمه المستقلين إن اختارهما (1.17) */
@@ -397,9 +425,57 @@
       '</div></div>' +
       '<div class="toc"><h2>الفهرس<span class="orn">✦ ✦ ✦</span></h2><ol>' + toc + '</ol></div>' +
       body + '</body></html>';
+    return fullHtml;
+  }
+
+  function renderBookHTML(book, theme) {
+    theme = theme || 'desert';
+    var toc = book.chapters.map(tocItem).join('');
+    var body = book.chapters.map(function (c, i) {
+      return chapterOpen(c, i) +
+        c.blocks.map(function (b, j) { return renderBlock(b, j === 0, book.images); }).join('\n') +
+        chapterClose(c, i, book);
+    }).join('\n');
+    var fullHtml = assembleBookHTML(book, theme, toc, body);
     /* صفحة كاتب طويلة جدًا تُوزَّع صفحات متتابعة عند التنضيد
        بدل تصغيرها كلها عمودًا ضيقًا (1.57) */
     return book.writer ? splitLongWriterSections(fullHtml) : fullHtml;
+  }
+  /* 1.61: تجميع HTML مقسّمًا كتلًا كتلًا بنبضات متنازلة، فلا
+     يتجمّد الهاتف بعد اكتمال تنضيد كتاب محوّل ولا يموت الإلغاء */
+  function renderBookHTMLAsync(book, theme, isCancelled, onProgress, done) {
+    theme = theme || 'desert';
+    var tocParts = [], bodyParts = [], ci = 0, bi = 0, phase = 0;
+    var totalBlocks = book.chapters.reduce(function (n, c) { return n + c.blocks.length; }, 0);
+    var doneBlocks = 0;
+    var tick = function () {
+      if (isCancelled && isCancelled()) { done(null); return; }
+      var budget = 300;
+      while (budget > 0) {
+        if (phase === 0) {
+          if (ci >= book.chapters.length) { phase = 1; ci = 0; continue; }
+          tocParts.push(tocItem(book.chapters[ci], ci)); ci++; budget -= 10;
+        } else if (ci >= book.chapters.length) {
+          var fullHtml = assembleBookHTML(book, theme, tocParts.join(''), bodyParts.join(''));
+          done(book.writer ? splitLongWriterSections(fullHtml) : fullHtml);
+          return;
+        } else {
+          var c = book.chapters[ci];
+          if (bi === 0) bodyParts.push((ci ? '\n' : '') + chapterOpen(c, ci));
+          while (bi < c.blocks.length && budget > 0) {
+            bodyParts.push((bi ? '\n' : '') + renderBlock(c.blocks[bi], bi === 0, book.images));
+            bi++; doneBlocks++; budget--;
+          }
+          if (bi >= c.blocks.length) {
+            bodyParts.push(chapterClose(c, ci, book));
+            ci++; bi = 0;
+          }
+        }
+      }
+      if (onProgress) onProgress(doneBlocks, totalBlocks);
+      setTimeout(tick, 0);
+    };
+    setTimeout(tick, 0);
   }
 
   /* ملاءمة مخبوزة في HTML نفسه (1.52): شكوى Hilal أن ملف HTML
@@ -999,8 +1075,8 @@
 
   var api = {
     THEMES: THEMES, esc: esc, cleanPunctuation: cleanPunctuation,
-    toArabicDigits: toArabicDigits, parseText: parseText,
-    renderBookHTML: renderBookHTML, bookCSS: bookCSS, bookToText: bookToText,
+    toArabicDigits: toArabicDigits, parseText: parseText, parseTextAsync: parseTextAsync,
+    renderBookHTML: renderBookHTML, renderBookHTMLAsync: renderBookHTMLAsync, bookCSS: bookCSS, bookToText: bookToText,
     printBookHTML: printBookHTML, printFitHTML: printFitHTML,
     estimateWriterPage: estimateWriterPage, bakeWriterPageFit: bakeWriterPageFit,
     splitLongWriterSections: splitLongWriterSections,
