@@ -3,9 +3,41 @@
   'use strict';
   var E = window.HullatEngine, EP = window.HullatEpub;
   var $ = function (id) { return document.getElementById(id); };
+  /* 1.59: النصوص الكبيرة (HTML الكتب والتصحيحات ومسودات الكاتب
+     بصورها) ملفات مستقلة في ذاكرة التطبيق، لا في سجل التفضيلات
+     الواحد: كان السجل يحمل مكتبته كلها (التاريخ الكبير وصيد الخاطر
+     والمنضّد من التحويل…) فيُقرأ ويُفكّ عند كل بدء ويُكتب كله عند
+     كل حفظ تقدّم/إعداد، فعلّقت المكتبة ولم تفتح الكتب. التفضيلات
+     الآن فهارس صغيرة فقط، وHTML الكتاب يُقرأ وحده عند فتحه. */
+  function blobOK() {
+    return !!(window.Android && Android.blobPut && Android.blobGet);
+  }
+  function blobPut(name, text) {
+    try { return blobOK() && Android.blobPut(name, text); }
+    catch (e) { return false; }
+  }
+  function blobGet(name) {
+    try { return blobOK() ? Android.blobGet(name) : null; }
+    catch (e) { return null; }
+  }
+  function blobDelete(name) {
+    try { if (window.Android && Android.blobDelete) Android.blobDelete(name); }
+    catch (e) {}
+  }
   var store = {
     get: function (k, d) {
       try {
+        if (k === 'drafts' && blobOK()) {
+          var bv = blobGet('drafts');
+          if (bv) return JSON.parse(bv);
+          var old = Android.storeGet('hullat.drafts');
+          if (old) { /* ترحيل مسودات ما قبل 1.59 لملفها */
+            if (blobPut('drafts', old) && Android.storeRemove)
+              Android.storeRemove('hullat.drafts');
+            return JSON.parse(old);
+          }
+          return d;
+        }
         if (window.Android && Android.storeGet) {
           var v = Android.storeGet('hullat.' + k);
           return v ? JSON.parse(v) : d;
@@ -17,6 +49,9 @@
     set: function (k, v) {
       try {
         var s = JSON.stringify(v);
+        if (k === 'drafts' && blobOK()) {
+          if (blobPut('drafts', s)) return;
+        }
         if (window.Android && Android.storeSet) { Android.storeSet('hullat.' + k, s); return; }
         localStorage.setItem('hullat.' + k, s);
       } catch (e) { toast('ذاكرة التطبيق ممتلئة؛ احذف كتابًا من مكتبتك'); }
@@ -42,6 +77,48 @@
   var bookmarks = store.get('bookmarks', []);   // [{bookId,chapter,label,ratio}]
   var overrides = store.get('overrides', {});   // id -> html مصحّح
   var customTitles = store.get('customTitles', {}); // id -> اسم اختاره في مكتبته (1.21)
+  /* ترحيل 1.59 مرة واحدة: HTML كل كتاب وتصحيحه لملفه، ويبقى في
+     التفضيلات فهرس صغير (العنوان والمؤلف) وعلَم التصحيح وحده.
+     إن فشلت كتابة ملف بقي النص في مكانه فلا يضيع كتاب. */
+  function bookBlob(id) { return 'book-' + id; }
+  function overrideBlob(id) { return 'ov-' + id; }
+  function persistBooks() {
+    store.set('books', userBooks.map(function (b) {
+      if (!blobOK() || !b.html) return b;
+      var copy = {};
+      Object.keys(b).forEach(function (k) { if (k !== 'html') copy[k] = b[k]; });
+      return copy;
+    }));
+  }
+  function persistOverrides() {
+    if (!blobOK()) { store.set('overrides', overrides); return; }
+    var idx = {};
+    Object.keys(overrides).forEach(function (id) { idx[id] = true; });
+    store.set('overrides', idx);
+  }
+  function setBookHtml(entry, html) {
+    if (blobOK() && blobPut(bookBlob(entry.id), html)) delete entry.html;
+    else entry.html = html;
+  }
+  function clearOverride(id) {
+    delete overrides[id]; blobDelete(overrideBlob(id)); persistOverrides();
+  }
+  (function migrateBookBlobs() {
+    if (!blobOK()) return;
+    var changed = false;
+    userBooks.forEach(function (b) {
+      if (b.html && blobPut(bookBlob(b.id), b.html)) {
+        delete b.html; changed = true;
+      }
+    });
+    Object.keys(overrides).forEach(function (id) {
+      if (typeof overrides[id] === 'string' &&
+          blobPut(overrideBlob(id), overrides[id])) {
+        overrides[id] = true; changed = true;
+      }
+    });
+    if (changed) { persistBooks(); persistOverrides(); }
+  })();
 
   var BUNDLED = [
     { id: 'maqamat', title: 'مقامات بديع الزمان الهمذاني', author: 'أبو الفضل الهمذاني', meta: '51 مقامة · 170 صفحة', asset: 'books/maqamat.html', cls: 'c1', cover: 'مقامات<br>الهمذاني' },
@@ -234,7 +311,7 @@
           });
           if (it.dataset.act === 'del') confirmDeleteBook(b);
           if (it.dataset.act === 'reset') {
-            delete overrides[b.id]; store.set('overrides', overrides); toast('استُعيد النص الأصلي');
+            clearOverride(b.id); toast('استُعيد النص الأصلي');
           }
         };
       });
@@ -286,7 +363,7 @@
           customTitles[b.id] = name;
           store.set('customTitles', customTitles);
           var ub = userBooks.filter(function (x) { return x.id === b.id; })[0];
-          if (ub) { ub.title = name; store.set('books', userBooks); }
+          if (ub) { ub.title = name; persistBooks(); }
           closeSheet();
           renderLibrary($('libSearch').value.trim());
           toast('حُفظ الاسم الجديد: ' + name);
@@ -306,9 +383,9 @@
         sheet.querySelector('#delYes').onclick = function () {
           closeSheet();
           userBooks = userBooks.filter(function (x) { return x.id !== b.id; });
-          store.set('books', userBooks);
+          persistBooks(); blobDelete(bookBlob(b.id));
           delete progress[b.id]; store.set('progress', progress);
-          delete overrides[b.id]; store.set('overrides', overrides);
+          clearOverride(b.id);
           delete customTitles[b.id]; store.set('customTitles', customTitles);
           bookmarks = bookmarks.filter(function (m) { return m.bookId !== b.id; });
           store.set('bookmarks', bookmarks);
@@ -336,7 +413,7 @@
       var entry = { id: data.id, kind: 'pdf', title: title, author: 'كتاب مستورد',
         pages: data.pages || 0, size: data.size || 0 };
       userBooks.unshift(entry);
-      store.set('books', userBooks);
+      persistBooks();
       renderLibrary($('libSearch').value.trim());
       toast('أُضيف «' + title + '» إلى مكتبتك (' + E.toArabicDigits(entry.pages) + ' صفحة)');
       openBook(entry.id);
@@ -363,8 +440,10 @@
       var t = (doc.title || '').trim() || title;
       var html = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
       var hid = 'u' + Date.now().toString(36);
-      userBooks.unshift({ id: hid, title: t, author: 'كتاب مستورد', html: html });
-      store.set('books', userBooks);
+      var hentry = { id: hid, title: t, author: 'كتاب مستورد' };
+      setBookHtml(hentry, html);
+      userBooks.unshift(hentry);
+      persistBooks();
       renderLibrary($('libSearch').value.trim());
       toast('أُضيف «' + t + '» إلى مكتبتك');
       openBook(hid);
@@ -1264,9 +1343,13 @@
   var cur = null; // {id,title,html}
   var pendingJump = null; // علامة قفز من المكتبة تُستهلك عند فتح الكتاب
   function withBookHtml(id, cb) {
-    if (overrides[id]) { cb(overrides[id]); return; }
+    if (overrides[id]) {
+      cb(typeof overrides[id] === 'string' ? overrides[id]
+        : blobGet(overrideBlob(id)));
+      return;
+    }
     var ub = userBooks.filter(function (b) { return b.id === id; })[0];
-    if (ub) { cb(ub.html); return; }
+    if (ub) { cb(ub.html || blobGet(bookBlob(id))); return; }
     var bb = BUNDLED.filter(function (b) { return b.id === id; })[0];
     if (bb) readAsset(bb.asset, function (ok, html) { cb(ok ? html : '<p>تعذّر فتح الكتاب</p>'); });
   }
@@ -2724,7 +2807,7 @@
         };
         sheet.querySelector('#fixShare').onclick = function () {
           persistOverride();
-          saveFile(cur.title + ' - مصحّح.html', 'text/html', textToBase64(overrides[cur.id] || cur.html), true);
+          saveFile(cur.title + ' - مصحّح.html', 'text/html', textToBase64(cur.html), true);
         };
       });
   });
@@ -2756,12 +2839,15 @@
     });
     var doc = new DOMParser().parseFromString(cur.html, 'text/html');
     var style = doc.querySelector('style');
-    overrides[cur.id] = '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
+    var corrected = '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1"><title>' + E.esc(cur.title) + '</title>' +
       '<style>' + (style ? style.textContent : E.bookCSS(settings.readTheme)) + '</style></head><body>' +
       clone.innerHTML + '</body></html>';
-    store.set('overrides', overrides);
-    cur.html = overrides[cur.id];
+    if (blobOK() && blobPut(overrideBlob(cur.id), corrected))
+      overrides[cur.id] = true;
+    else overrides[cur.id] = corrected;
+    persistOverrides();
+    cur.html = corrected;
   }
 
   /* ---------- القراءة الصوتية ---------- */
@@ -3115,15 +3201,17 @@
     var html = E.renderBookHTML(book, settings.readTheme);
     var old = existingId && userBooks.filter(function (b) { return b.id === existingId; })[0];
     if (old) { /* إعادة تنضيد المسودة نفسها تحدّث نسختها لا تكرّرها */
-      old.title = book.title; old.author = book.author; old.html = html;
+      old.title = book.title; old.author = book.author; setBookHtml(old, html);
       /* نسخة تصحيح قديمة لا تتغلب على التنضيد الجديد (1.30):
          كانت تُفتح بدل الجديدة فيظهر لون ونص ما قبل التعديل */
-      if (overrides[old.id]) { delete overrides[old.id]; store.set('overrides', overrides); }
-      store.set('books', userBooks); renderLibrary(); return old.id;
+      if (overrides[old.id]) clearOverride(old.id);
+      persistBooks(); renderLibrary(); return old.id;
     }
     var id = 'u' + Date.now().toString(36);
-    userBooks.unshift({ id: id, title: book.title, author: book.author, html: html });
-    store.set('books', userBooks);
+    var entry = { id: id, title: book.title, author: book.author };
+    setBookHtml(entry, html);
+    userBooks.unshift(entry);
+    persistBooks();
     renderLibrary();
     return id;
   }

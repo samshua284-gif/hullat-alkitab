@@ -950,6 +950,50 @@ public class MainActivity extends Activity {
             getSharedPreferences("hullat", MODE_PRIVATE).edit().putString(key, value).apply();
         }
 
+        @JavascriptInterface public void storeRemove(String key) {
+            getSharedPreferences("hullat", MODE_PRIVATE).edit().remove(key).apply();
+        }
+
+        /* 1.59: النصوص الكبيرة ملفات مستقلة (HTML كل كتاب وتصحيحه
+           ومسودات الكاتب) لا في سجل التفضيلات الواحد الذي كان يُقرأ
+           ويُكتب كله عند كل حفظ فعلّقت المكتبة. كتابة ذرّية بمؤقت
+           ثم إعادة تسمية فلا يفسد ملف عند انقطاع. */
+        private File blobFile(String name) {
+            if (name == null || !name.matches("[A-Za-z0-9._-]{1,80}"))
+                return null;
+            return new File(new File(getFilesDir(), "blobs"), name + ".txt");
+        }
+
+        @JavascriptInterface public boolean blobPut(String name, String value) {
+            File f = blobFile(name);
+            if (f == null || value == null) return false;
+            try {
+                f.getParentFile().mkdirs();
+                File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+                try (FileOutputStream out = new FileOutputStream(tmp)) {
+                    out.write(value.getBytes("UTF-8"));
+                }
+                if (f.exists() && !f.delete()) return false;
+                return tmp.renameTo(f);
+            } catch (Exception e) { return false; }
+        }
+
+        @JavascriptInterface public String blobGet(String name) {
+            File f = blobFile(name);
+            if (f == null || !f.exists()) return null;
+            try (InputStream in = new FileInputStream(f)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                return out.toString("UTF-8");
+            } catch (Exception e) { return null; }
+        }
+
+        @JavascriptInterface public void blobDelete(String name) {
+            File f = blobFile(name);
+            if (f != null && f.exists()) f.delete();
+        }
+
         /* إخفاء/إظهار شريطي النظام مع أشرطة التطبيق في القارئ */
         @JavascriptInterface public void setImmersive(boolean hide) {
             ui.post(() -> { immersiveBars = hide; applyImmersive(); });
