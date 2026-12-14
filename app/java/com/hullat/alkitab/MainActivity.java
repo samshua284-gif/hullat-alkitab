@@ -689,7 +689,7 @@ public class MainActivity extends Activity {
             while (more) {
                 String w = it.getUTF8Text(word);
                 float conf = it.confidence(word);
-                if (w != null && conf >= 10f && hasArabicLetter(w)) {
+                if (w != null && !w.trim().isEmpty() && hasArabicLetter(w)) {
                     String t = w.trim();
                     if (cur.length() > 0) cur.append(' ');
                     cur.append(t);
@@ -832,7 +832,7 @@ public class MainActivity extends Activity {
            1.11: نصف صفحة 31 من «رسالة من غريق» مفقود). مجلد جديد بإصدار
            الإعدادات الحالية (معالجة 1.5 + عتبة 10 + ترتيب كتل) يعيد قراءة
            الصفحات مرة واحدة بالإعدادات المقاسة ولا يمسّ القديم. */
-        File dir = new File(new File(getFilesDir(), "ocr-v6"),
+        File dir = new File(new File(getFilesDir(), "ocr-v7"),
             id.replaceAll("[^A-Za-z0-9_-]", "_"));
         if (!dir.exists()) dir.mkdirs();
         return dir;

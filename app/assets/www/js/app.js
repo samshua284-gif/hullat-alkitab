@@ -822,39 +822,17 @@
   });
   /* تنظيف ناتج قراءة الصفحات المصوّرة: حذف أسطر الهراء (أرقام ورموز بلا عربية
      كافية) حتى لا تتحول عناوين وفصولًا مشوّهة في الكتاب المنضّد */
+  /* تنظيف غير إتلافي لنص OCR: لا نحذف الكلمات أو الأسطر القصيرة أو الأرقام
+     لأن ذلك كان يسبب بتر المتن عند النسخ والتنضيد. نقتصر على توحيد المسافات
+     وإزالة الفراغات الزائدة مع إبقاء ترتيب النص ومحتواه كما أخرجه المحرك. */
   function cleanOcrText(raw) {
-    var lines = String(raw || '').split('\n');
-    var kept = [];
-    var SHORT_OK = { 'و': 1, 'في': 1, 'من': 1, 'ما': 1, 'لا': 1, 'أن': 1, 'إن': 1, 'على': 1, 'إلى': 1, 'هو': 1, 'هي': 1, 'ذو': 1, 'كل': 1, 'بعد': 1 };
-    lines.forEach(function (line) {
-      var t = line.trim();
-      if (!t) { kept.push(''); return; }
-      /* كلمات فيها أرقام مختلطة بحروف: هراء قراءة، تُحذف من السطر */
-      var toks = t.split(/\s+/).filter(function (tok) {
-        return !(/[0-9٠-٩]/.test(tok) && /[ء-يٮ-ۓA-Za-z]/.test(tok)) &&
-               !/^[0-9٠-٩][0-9٠-٩.,:_-]*$/.test(tok);
-      });
-      t = toks.join(' ');
-      var arabic = (t.match(/[ء-يٮ-ۓ]/g) || []).length;
-      var letters = (t.match(/[ء-يٮ-ۓA-Za-z]/g) || []).length;
-      if (arabic < 3) return;
-      if (letters && arabic / letters < 0.6) return;
-      var words = t.split(/\s+/).filter(function (w) { return /[ء-يٮ-ۓ]/.test(w); });
-      /* كلمة واحدة حقيقية (عنوان أو آخر سطر: «بلغت») تبقى؛ قياس 1.7:
-         حذفها كان يقطع أسطرًا صحيحة، والهراء الصرف تحذفه القواعد الأخرى */
-      if (words.length < 2 &&
-          !(words.length === 1 && (words[0].match(/[ء-يٮ-ۓ]/g) || []).length >= 3)) return;
-      /* سطر أغلب كلماته حرف أو حرفان ليست كلمات عربية قصيرة معروفة: هراء.
-         العتبة 0.6 لا 0.4 (قياس 1.7: 0.4 حذفت أسطرًا حقيقية منخفضة الثقة) */
-      var tiny = words.filter(function (w) {
-        var bare = w.replace(/[ً-ٰٟ]/g, '').replace(/[^ء-يٮ-ۓ]/g, '');
-        /* هراء: كلمة قصيرة مجهولة أو حرف واحد مكرر (ووو، ههه) */
-        return (bare.length <= 2 && !SHORT_OK[bare]) || /^(.)\1+$/.test(bare);
-      }).length;
-      if (words.length >= 4 && tiny / words.length > 0.6) return;
-      kept.push(t.replace(/\s+/g, ' '));
-    });
-    return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return String(raw || '')
+      .replace(/\\r\\n?/g, '\\n')
+      .split('\\n')
+      .map(function (line) { return line.replace(/[ \\t]+/g, ' ').trim(); })
+      .join('\\n')
+      .replace(/\\n{3,}/g, '\\n\\n')
+      .trim();
   }
 
 
