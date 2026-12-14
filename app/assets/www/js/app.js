@@ -3423,6 +3423,188 @@
   $('rNight').onclick = toggleReaderNight;
   $('rBW').onclick = toggleReaderBW;
 
+  /* ---------- 1.76: المعجم العربي دون اتصال ----------
+     معانٍ موجزة من ويكاموس العربي (CC BY-SA) ومواد جذور من
+     لسان العرب لابن منظور عبر OpenITI (CC BY-NC-SA)؛ المعجم
+     الوسيط لا نسخة مفتوحة مشروعة منه فلم يُستخدم. يُحمَّل
+     ملف المعجم عند أول استعمال وحده فلا يثقل فتح التطبيق،
+     وما لا يجده يقوله صراحة بلا اختراع معنى */
+  var lexMode = false, lexLoading = false;
+  function lexNorm(s) {
+    return String(s || '').replace(/[\u064b-\u065f\u0670\u0640]/g, '')
+      .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ؤ/g, 'و')
+      .replace(/ئ/g, 'ي').replace(/ة/g, 'ه').trim();
+  }
+  function lexCandidates(word) {
+    var seen = {}, out = [];
+    function add(w) {
+      w = lexNorm(w).replace(/[^\u0621-\u064a ]/g, '').trim();
+      if (w && w.length >= 2 && !seen[w]) { seen[w] = 1; out.push(w); }
+    }
+    var base = lexNorm(word).replace(/[^\u0621-\u064a ]/g, '').trim();
+    add(base);
+    var queue = [base], guard = 0;
+    var prefixes = ['وال', 'فال', 'بال', 'كال', 'لال', 'ال', 'و', 'ف', 'ب', 'ل', 'ك', 'س', 'ا', 'م', 'ت', 'ي', 'ن', 'است', 'ان', 'ات'];
+    var suffixes = ['ها', 'هم', 'هن', 'كم', 'كن', 'نا', 'ني', 'تم', 'تن', 'ون', 'ين', 'ان', 'ات', 'وا', 'ه', 'ي', 'ك', 'ت', 'ا'];
+    while (queue.length && guard++ < 60) {
+      var w = queue.shift();
+      prefixes.forEach(function (p) {
+        if (w.length > p.length + 2 && w.indexOf(p) === 0) {
+          var v = w.slice(p.length); if (!seen[v]) { add(v); queue.push(v); }
+        }
+      });
+      suffixes.forEach(function (p) {
+        if (w.length > p.length + 2 && w.slice(-p.length) === p) {
+          var v = w.slice(0, -p.length); if (!seen[v]) { add(v); queue.push(v); }
+        }
+      });
+      /* حذف حروف المد من الوسط للوصول للجذر: وجيف←وجف، صريخ←صرخ */
+      if (w.length >= 4) {
+        var noVowel = w[0] + w.slice(1, -1).replace(/[اوي]/g, '') + w[w.length - 1];
+        if (noVowel.length >= 3 && !seen[noVowel]) { add(noVowel); queue.push(noVowel); }
+        var dropMid = w.replace(/(.)[اوي](.)/g, '$1$2');
+        if (dropMid.length >= 3 && !seen[dropMid]) { add(dropMid); queue.push(dropMid); }
+      }
+    }
+    /* مرشح يحفظ أول حرف الكلمة قبل مرشح يحذفه: وجيف←وجف قبل جيف */
+    return out.map(function (w, i) { return [w, i]; }).sort(function (a, b) {
+      var core = base.indexOf('ال') === 0 ? base.slice(2) : base;
+      var fa = a[0][0] === core[0] ? 0 : 1, fb = b[0][0] === core[0] ? 0 : 1;
+      return fa - fb || a[1] - b[1];
+    }).map(function (x) { return x[0]; });
+  }
+  function lexLookup(word) {
+    if (!window.HULLAT_LEX) return null;
+    var cands = lexCandidates(word), i, c;
+    for (i = 0; i < cands.length; i++) {
+      c = cands[i];
+      if (window.HULLAT_LEX.w[c])
+        return { word: word, found: c, entries: window.HULLAT_LEX.w[c], source: 'ويكاموس العربي' };
+      if (window.HULLAT_LEX.r[c])
+        return { word: word, found: c, root: c, entries: [[c, window.HULLAT_LEX.r[c]]],
+                 source: 'لسان العرب — مادة الجذر «' + c + '»' };
+    }
+    return { word: word, found: null, entries: [], source: '' };
+  }
+  function lexEnsure(cb) {
+    if (window.HULLAT_LEX) { cb(true); return; }
+    if (lexLoading) { setTimeout(function () { lexEnsure(cb); }, 120); return; }
+    lexLoading = true;
+    toast('جارٍ فتح المعجم…');
+    setTimeout(function () {
+      /* المعجم أربعة أجزاء تُقرأ تباعًا وتُدمج */
+      window.HULLAT_LEX_PARTS = [];
+      var part = 0;
+      (function next() {
+        part++;
+        if (part > 4) {
+          var merged = { w: {}, r: {} };
+          window.HULLAT_LEX_PARTS.forEach(function (p) {
+            Object.assign(merged.w, p.w); Object.assign(merged.r, p.r);
+          });
+          if (Object.keys(merged.w).length) window.HULLAT_LEX = merged;
+          lexLoading = false;
+          cb(!!window.HULLAT_LEX);
+          return;
+        }
+        readAsset('js/lexicon-' + part + '.js', function (ok, code) {
+          try { if (ok && code) new Function(code)(); } catch (e) {}
+          next();
+        });
+      })();
+    }, 30);
+  }
+  function lexShow(word) {
+    lexEnsure(function (ok) {
+      if (!ok) { toast('تعذّر فتح المعجم'); return; }
+      var r = lexLookup(word);
+      var html = '<h3>المعجم' + (word ? ' — ' + E.esc(word) : '') + '</h3>';
+      if (!word) {
+        html += '<p>ابحث يدويًا، أو أغلق هذه الورقة واضغط أي كلمة في الصفحة فيظهر معناها.</p>';
+      } else if (r && r.found) {
+        r.entries.forEach(function (e) {
+          html += '<p style="margin:8px 0"><b>' + E.esc(e[0]) + '</b>: ' + E.esc(e[1]) + '</p>';
+        });
+        html += '<p class="note" style="padding:0">المصدر: ' + E.esc(r.source) +
+          (r.found !== lexNorm(word) ? ' — وُجدت بصيغة «' + E.esc(r.found) + '»' : '') + '</p>';
+      } else {
+        html += '<p>لم أجد «' + E.esc(word) + '» في المعجم، ولا أخترع لها معنى. ' +
+          'جرّب صيغة أخرى أو جذرها في البحث اليدوي.</p>';
+        var q = lexNorm(word), sugg = [];
+        Object.keys(window.HULLAT_LEX.w).forEach(function (k) {
+          if (sugg.length < 8 && k.indexOf(q.slice(0, 3)) === 0 && k !== q) sugg.push(k);
+        });
+        if (sugg.length) {
+          html += '<p class="note" style="padding:0">كلمات قريبة في المعجم:</p>';
+          sugg.forEach(function (s) {
+            html += '<div class="item" data-dictword="' + E.esc(s) + '">' + E.esc(s) + '</div>';
+          });
+        }
+      }
+      html += '<input type="text" id="dictQ" placeholder="ابحث يدويًا عن كلمة…" style="width:100%;margin:8px 0 0">' +
+        '<div class="row" style="padding:0"><button class="btn" id="dictGo">ابحث في المعجم</button>' +
+        '<button class="btn" id="lexModeBtn">' + (lexMode ? 'إيقاف ضغط الكلمات' : 'اضغط كلمة في الصفحة') + '</button></div>' +
+        '<p class="note" style="padding:0">المعجم داخل هاتفك دون اتصال: ويكاموس العربي ولسان العرب.</p>';
+      openSheet(html, function (sheet) {
+        var go = function () {
+          var q = sheet.querySelector('#dictQ').value.trim();
+          if (q) lexShow(q);
+        };
+        sheet.querySelector('#dictGo').onclick = go;
+        sheet.querySelector('#dictQ').addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') go();
+        });
+        sheet.querySelector('#lexModeBtn').onclick = function () {
+          lexMode = !lexMode;
+          $('rDict').classList.toggle('on', lexMode);
+          closeSheet();
+          toast(lexMode ? 'المعجم مفتوح: اضغط أي كلمة في الصفحة فيظهر معناها' :
+            'أُوقف ضغط الكلمات للمعجم');
+        };
+        sheet.querySelectorAll('[data-dictword]').forEach(function (it) {
+          it.onclick = function () { lexShow(it.dataset.dictword); };
+        });
+      });
+    });
+  }
+  $('rDict').onclick = function () {
+    if (lexMode) {
+      lexMode = false; $('rDict').classList.remove('on');
+      toast('أُوقف ضغط الكلمات للمعجم');
+      return;
+    }
+    lexMode = true; $('rDict').classList.add('on');
+    lexShow('');
+    /* ورقة البحث اليدوي أولًا، وضغط الكلمات مفعّل بعد إغلاقها */
+    setTimeout(function () {
+      var q = $('sheet').querySelector('#dictQ');
+      if (q) q.focus();
+    }, 60);
+  };
+  function lexWordAt(ev) {
+    var node = null, offset = 0;
+    if (document.caretRangeFromPoint) {
+      var range = document.caretRangeFromPoint(ev.clientX, ev.clientY);
+      if (range) { node = range.startContainer; offset = range.startOffset; }
+    } else if (document.caretPositionFromPoint) {
+      var pos = document.caretPositionFromPoint(ev.clientX, ev.clientY);
+      if (pos) { node = pos.offsetNode; offset = pos.offset; }
+    }
+    if (!node || node.nodeType !== 3) {
+      var sel = window.getSelection && window.getSelection();
+      if (sel && String(sel).trim()) return String(sel).trim().split(/\s+/)[0];
+      var t = ev.target && ev.target.textContent ? ev.target.textContent.trim() : '';
+      return t ? t.split(/\s+/)[0] : '';
+    }
+    var text = node.textContent, isAr = function (ch) {
+      return /[\u0621-\u064a\u064b-\u065f\u0670]/.test(ch || '');
+    };
+    var a = offset, b = offset;
+    while (a > 0 && isAr(text[a - 1])) a--;
+    while (b < text.length && isAr(text[b])) b++;
+    return text.slice(a, b);
+  }
+
   /* نقرة على منطقة القراءة تخفي الشريط العلوي، وثانية تعيده */
   $('bookBody').addEventListener('click', function (ev) {
     if (currentView !== 'reader') return;
@@ -3434,6 +3616,11 @@
     if (Date.now() < suppressClickUntil) return;
     if ($('sheet').classList.contains('on')) return;
     if (ev.target.closest('a,button,input,textarea,select,mark')) return;
+    /* 1.76: وضع المعجم — ضغط الكلمة يظهر معناها ولا يخفي الشريط */
+    if (lexMode && !editing) {
+      var dw = lexWordAt(ev);
+      if (dw && /[\u0621-\u064a]/.test(dw)) { lexShow(dw); return; }
+    }
     var sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed && String(sel).trim()) return;
     toggleImmersive('view-reader');
