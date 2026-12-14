@@ -34,7 +34,14 @@ jobs:
           fi
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          set +e
           yes | "$SDKMANAGER" --licenses >/dev/null
+          LICENSE_STATUS=${PIPESTATUS[1]}
+          set -e
+          if [ "$LICENSE_STATUS" -ne 0 ]; then
+            echo "Android SDK license acceptance failed with status $LICENSE_STATUS"
+            exit "$LICENSE_STATUS"
+          fi
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
       - name: Prepare native OCR and Arabic assets
         shell: bash
