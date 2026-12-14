@@ -1736,6 +1736,34 @@
     }
     return null;
   }
+  /* صفحة كاتب طويلة في كتاب منضّد سابقًا (1.57): كانت تُصغَّر
+     كلها لتدخل شاشة واحدة فتظهر عمودًا ضيقًا بخط صغير جدًا
+     (لقطة Hilal صفحة ٣). عند الفتح تُوزَّع صفحات متتابعة
+     بمقياس مقروء وبعرض الشاشة، وصفحات الشعر القصيرة تبقى
+     واحدة. التوزيع ثابت بعد أول مرة فلا يتكرر عند إعادة التصفيح. */
+  function splitLongWriterDom(body) {
+    var changed = false;
+    body.querySelectorAll('section.writer-chapter').forEach(function (sec) {
+      var est = E.estimateWriterPage(sec.innerHTML, sec.outerHTML);
+      if (est.scale >= 0.5) return;
+      var tmp = document.createElement('div');
+      tmp.innerHTML = E.splitLongWriterSections(sec.outerHTML);
+      if (tmp.querySelectorAll('section.writer-chapter').length < 2) return;
+      while (tmp.firstChild) sec.parentNode.insertBefore(tmp.firstChild, sec);
+      sec.remove();
+      changed = true;
+    });
+    if (!changed) return;
+    body.querySelectorAll('section.writer-chapter').forEach(function (sec, i) {
+      var num = sec.querySelector('.pnum');
+      if (!num) {
+        num = document.createElement('div');
+        num.className = 'pnum';
+        sec.appendChild(num);
+      }
+      num.textContent = E.toArabicDigits(i + 1);
+    });
+  }
   function setupPagedReader(keepAnchor) {
     reattachAllPages(); /* إعادة تصفيح: كل الصفحات تعود أولًا */
     var anchorEl = null;
@@ -1790,6 +1818,7 @@
         p.remove();
       });
     });
+    if (writer) splitLongWriterDom(body);
     var pageUnits;
     if (writer) {
       pageUnits = Array.prototype.slice.call(body.children)

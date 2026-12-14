@@ -389,7 +389,7 @@
         '<div class="orn">✦ ❁ ✦</div>' +
         (authorH ? authorH + '<div class="orn">✦ ❁ ✦</div>' : '') +
         '<div class="note">' + esc(book.note) + '</div>';
-    return '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
+    var fullHtml = '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(book.title) + '</title><style>' + bookCSS(theme) + writerCSS + '</style></head>' +
       '<body' + (book.writer ? ' class="writer"' : '') + '>' +
@@ -397,6 +397,9 @@
       '</div></div>' +
       '<div class="toc"><h2>الفهرس<span class="orn">✦ ✦ ✦</span></h2><ol>' + toc + '</ol></div>' +
       body + '</body></html>';
+    /* صفحة كاتب طويلة جدًا تُوزَّع صفحات متتابعة عند التنضيد
+       بدل تصغيرها كلها عمودًا ضيقًا (1.57) */
+    return book.writer ? splitLongWriterSections(fullHtml) : fullHtml;
   }
 
   /* ملاءمة مخبوزة في HTML نفسه (1.52): شكوى Hilal أن ملف HTML
@@ -470,8 +473,9 @@
     });
     /* خاتمة الصفحة ❁ ❁ ❁ */
     if (/class="end"/.test(rest)) { h += 38; rest = rest.replace(/<div class="end">[\s\S]*?<\/div>/, ''); }
-    /* الفقرات بتباعد ٢.٠٥ */
-    rest.replace(/<p[^>]*>([\s\S]*?)<\/p>/g, function (all, p) {
+    /* الفقرات بتباعد ٢.٠٥ — نتيجة الاستبدال تُحفظ وإلا حُسبت
+       الفقرة مرتين في «المتبقي» فصغُر قياس الصفحة بلا سبب (1.57) */
+    rest = rest.replace(/<p[^>]*>([\s\S]*?)<\/p>/g, function (all, p) {
       h += textLines(stripTags(p), fontPx) * fontPx * 2.05 + 13;
       return '';
     });
@@ -511,6 +515,252 @@
       });
   }
 
+
+  /* توزيع صفحة الكاتب الطويلة على صفحات متتابعة (1.57): شكوى
+     Hilal أن نصًا طويلًا أضافه في «اكتب كتابك» ظهر في التنضيد
+     عمودًا ضيقًا طويلًا بخط صغير جدًا (لقطته صفحة ٣) — لأن كل
+     صفحة كاتب كانت تُصغَّر كلها لتدخل صفحة واحدة مهما طالت،
+     فكلما طال النص ضاق العمود وصغُر الخط. الآن الصفحة التي
+     قياس ملاءمتها دون النصف تُقسَّم عند حدود فقراتها وأبياتها
+     وجملها إلى صفحات متتابعة كلٌّ منها بمقياس مقروء وبعرض
+     الصفحة، بلا فقد حرف. صفحات الشعر القصيرة كصفحات «مهجرا»
+     (قياسها فوق النصف) تبقى صفحة واحدة كما أرادها (1.52). */
+  var SPLIT_SCALE = 0.5;      /* دون هذا القياس تُوزَّع الصفحة */
+  var SPLIT_TARGET = 720;     /* ارتفاع طبيعي مستهدف لكل صفحة ناتجة: قياس ~٠٫٧٨ */
+  var SPLIT_UNIT = 460;       /* كتلة أطول من هذا تُقسَّم فلا يبقى العنوان يتيمًا ولا صفحة نصف فارغة */
+  function topLevelBlocks(inner) {
+    var blocks = [], re = /<(\/?)([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
+    var voidTags = { img: 1, br: 1, hr: 1, input: 1, meta: 1, link: 1 };
+    var depth = 0, start = -1, lastEnd = 0, m;
+    function pushText(a, b) {
+      var t = inner.slice(a, b);
+      if (t.trim()) blocks.push('<p>' + t.trim() + '</p>');
+    }
+    while ((m = re.exec(inner))) {
+      var closing = m[1] === '/', tag = m[2].toLowerCase();
+      var selfClose = m[4] === '/' || voidTags[tag];
+      if (depth === 0 && !closing) {
+        pushText(lastEnd, m.index);
+        start = m.index;
+        if (selfClose) { blocks.push(inner.slice(start, re.lastIndex)); start = -1; lastEnd = re.lastIndex; }
+        else depth = 1;
+      } else if (depth > 0) {
+        if (closing) {
+          depth--;
+          if (depth === 0 && start >= 0) {
+            blocks.push(inner.slice(start, re.lastIndex));
+            start = -1; lastEnd = re.lastIndex;
+          }
+        } else if (!selfClose) depth++;
+      }
+    }
+    if (start >= 0) blocks.push(inner.slice(start));
+    else pushText(lastEnd, inner.length);
+    return blocks;
+  }
+  function blockNatural(block, attrs) {
+    return estimateWriterPage(block, attrs).natural;
+  }
+  /* تقسيم كتلة نصية واحدة أطول من صفحة عند حدود الكلمات، مع
+     إغلاق الوسوم المضمّنة (روابط/تنسيق) في آخر كل جزء وإعادة
+     فتحها في أول التالي فلا ينكسر وسم ولا يضيع حرف */
+  function splitInlineBlock(block, attrs) {
+    var m = block.match(/^<([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*)<\/\1>$/);
+    if (!m) return [block];
+    var tag = m[1], openAttrs = m[2], inner = m[3];
+    var est = estimateWriterPage(block, attrs);
+    var cpl = Math.max(10, Math.floor(393 / (0.52 * est.fontPx)));
+    var maxChars = Math.max(80, Math.floor(
+      (SPLIT_UNIT / (est.fontPx * 2.05)) * cpl * 0.92));
+    var tokens = inner.split(/(<[^>]+>)/).filter(function (t) { return t !== ''; });
+    var chunks = [], cur = '', curText = 0, stack = [];
+    function closeStack() {
+      var out = '';
+      for (var i = stack.length - 1; i >= 0; i--) out += '</' + stack[i] + '>';
+      return out;
+    }
+    function openStack() {
+      return stack.map(function (t) { return '<' + t + '>'; }).join('');
+    }
+    function flush() {
+      if (curText > 0) chunks.push('<' + tag + openAttrs + '>' + cur + closeStack() + '</' + tag + '>');
+      cur = openStack(); curText = 0;
+    }
+    tokens.forEach(function (tok) {
+      if (/^</.test(tok)) {
+        var tm = tok.match(/^<(\/?)([a-zA-Z][\w-]*)/);
+        if (!tm) { cur += tok; return; }
+        if (tm[1] === '/') {
+          var ix = stack.lastIndexOf(tm[2]);
+          if (ix >= 0) stack.splice(ix, 1);
+          cur += tok;
+        } else if (/\/>$/.test(tok) || /^(br|img|hr)$/.test(tm[2])) {
+          cur += tok;
+          if (tm[2] === 'br') curText += cpl / 2;
+        } else { stack.push(tm[2]); cur += tok; }
+        return;
+      }
+      /* نص: كلمات بمسافاتها، والأسطر الجديدة حدود طبيعية */
+      tok.split(/(\s+)/).forEach(function (word) {
+        if (!word) return;
+        if (/^\s+$/.test(word)) {
+          if (curText > 0) { cur += word; curText += word.length; }
+          return;
+        }
+        if (curText > 0 && curText + word.length > maxChars) flush();
+        cur += word; curText += word.length;
+      });
+    });
+    flush();
+    return chunks.length ? chunks : [block];
+  }
+  function splitLongBlock(block, attrs) {
+    if (blockNatural(block, attrs) <= SPLIT_UNIT) return [block];
+    var out = [], i;
+    /* أبيات: مجموعات أبيات متتابعة */
+    if (/^<div class="verse"/.test(block)) {
+      var spans = block.match(/<span>[\s\S]*?<\/span>/g) || [];
+      if (spans.length > 1) {
+        var group = [], gh = 0;
+        spans.forEach(function (sp) {
+          var h = blockNatural('<div class="verse">' + sp + '</div>', attrs);
+          if (group.length && gh + h > SPLIT_UNIT) {
+            out.push('<div class="verse">' + group.join('') + '</div>');
+            group = []; gh = 0;
+          }
+          group.push(sp); gh += h;
+        });
+        if (group.length) out.push('<div class="verse">' + group.join('') + '</div>');
+        return out;
+      }
+    }
+    /* صورة بتعليق طويل: الصورة مع أول التعليق، وبقيته أبياتًا */
+    if (/^<figure/.test(block)) {
+      var capM = block.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+      if (capM) {
+        var lines = stripTags(capM[1]).split('\n')
+          .map(function (l) { return l.trim(); }).filter(Boolean);
+        var figOpen = block.match(/^<figure[^>]*>/)[0];
+        var imgM = block.match(/<img[^>]*>/);
+        var first = [], rest = [], fh = imgM ? 160 : 0;
+        lines.forEach(function (ln) {
+          var h = blockNatural('<div class="verse"><span>' + esc(ln) + '</span></div>', attrs);
+          if (!rest.length && fh + h <= SPLIT_UNIT) { first.push(ln); fh += h; }
+          else rest.push(ln);
+        });
+        out.push(figOpen + (imgM ? imgM[0] : '') +
+          (first.length ? '<figcaption style="font-size:.9em;color:inherit;margin-top:.4rem;white-space:pre-line">' +
+            esc(first.join('\n')) + '</figcaption>' : '') + '</figure>');
+        var vg = [], vh = 0;
+        rest.forEach(function (ln) {
+          var sp = '<span>' + esc(ln) + '</span>';
+          var h = blockNatural('<div class="verse">' + sp + '</div>', attrs);
+          if (vg.length && vh + h > SPLIT_UNIT) {
+            out.push('<div class="verse">' + vg.join('') + '</div>'); vg = []; vh = 0;
+          }
+          vg.push(sp); vh += h;
+        });
+        if (vg.length) out.push('<div class="verse">' + vg.join('') + '</div>');
+        return out;
+      }
+      return [block];
+    }
+    /* قائمة: مجموعات عناصر */
+    if (/^<(ul|ol)[\s>]/.test(block)) {
+      var items = topLevelBlocks(block.replace(/^<(ul|ol)[^>]*>/, '').replace(/<\/(ul|ol)>$/, ''));
+      var listTag = block.match(/^<(ul|ol)/)[1];
+      var lg = [], lh = 0;
+      items.forEach(function (li) {
+        splitLongBlock(li, attrs).forEach(function (unit) {
+          var h = blockNatural(unit, attrs);
+          if (lg.length && lh + h > SPLIT_UNIT) {
+            out.push('<' + listTag + '>' + lg.join('') + '</' + listTag + '>');
+            lg = []; lh = 0;
+          }
+          lg.push(unit); lh += h;
+        });
+      });
+      if (lg.length) out.push('<' + listTag + '>' + lg.join('') + '</' + listTag + '>');
+      return out.length ? out : [block];
+    }
+    /* حاوية عامة: أبناؤها وحدات تُقسَّم وتُحزم */
+    var gm = block.match(/^<([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*)<\/\1>$/);
+    if (gm && /^(div|section|article|main|blockquote)$/.test(gm[1])) {
+      var kids = topLevelBlocks(gm[3]);
+      if (kids.length > 1) {
+        var units = [];
+        kids.forEach(function (k) { units = units.concat(splitLongBlock(k, attrs)); });
+        var cg = [], ch = 0;
+        units.forEach(function (u) {
+          var h = blockNatural(u, attrs);
+          if (cg.length && ch + h > SPLIT_UNIT) {
+            out.push('<' + gm[1] + gm[2] + '>' + cg.join('') + '</' + gm[1] + '>');
+            cg = []; ch = 0;
+          }
+          cg.push(u); ch += h;
+        });
+        if (cg.length) out.push('<' + gm[1] + gm[2] + '>' + cg.join('') + '</' + gm[1] + '>');
+        return out;
+      }
+    }
+    return splitInlineBlock(block, attrs);
+  }
+  function splitLongWriterSections(html) {
+    var out = String(html).replace(
+      /<section class="writer-chapter"([^>]*)>([\s\S]*?)<\/section>/g,
+      function (all, attrs, inner) {
+        /* فكّ غلاف ملاءمة مخبوز سابق (HTML محفوظ) قبل القياس */
+        var body = inner;
+        var pfitM = body.match(/^\s*<div class="pfit"[^>]*>([\s\S]*)<\/div>\s*(<div class="pnum">[\s\S]*?<\/div>)?\s*$/);
+        if (pfitM) body = pfitM[1] + (pfitM[2] || '');
+        var est = estimateWriterPage(body, attrs);
+        if (est.scale >= SPLIT_SCALE) return all;
+        var blocks = topLevelBlocks(
+          body.replace(/<div class="pnum">[\s\S]*?<\/div>/, ''));
+        var units = [];
+        blocks.forEach(function (b) { units = units.concat(splitLongBlock(b, attrs)); });
+        /* حزم الوحدات صفحاتٍ بمقياس مقروء، والعنوان لا يبقى
+           يتيمًا أسفل صفحة، وخاتمة الصفحة مع آخر صفحاتها */
+        var groups = [], group = [], used = 0;
+        units.forEach(function (u, i) {
+          var h = blockNatural(u, attrs);
+          var isEnd = /class="end"/.test(u);
+          var isHead = /^<h2[\s>]/.test(u);
+          if (group.length && !isEnd && used + h > SPLIT_TARGET) {
+            groups.push(group); group = []; used = 0;
+          } else if (isHead && group.length && used > SPLIT_TARGET * 0.72) {
+            groups.push(group); group = []; used = 0;
+          }
+          group.push(u); used += h;
+        });
+        if (group.length) groups.push(group);
+        if (groups.length < 2) return all;
+        /* أنماط الصفحة نفسها لكل صفحاتها، بلا قياس مخبوز قديم */
+        var cleanAttrs = attrs
+          .replace(/\sdata-printfit="[^"]*"/, '')
+          .replace(/--s:[\d.]+;?/g, '').replace(/--wfs:[\d.]+px;?/g, '');
+        return groups.map(function (g, gi) {
+          var a = gi === 0 ? cleanAttrs
+            : cleanAttrs.replace(/\sid="[^"]*"/, '') + ' data-cont="1"';
+          return '<section class="writer-chapter"' + a + '>' +
+            g.join('\n') + '</section>';
+        }).join('\n');
+      });
+    /* ترقيم الصفحات متسلسل بعد التوزيع، في الملف نفسه */
+    var n = 0;
+    out = out.replace(
+      /<section class="writer-chapter"([^>]*)>([\s\S]*?)<\/section>/g,
+      function (all, attrs, inner) {
+        n++;
+        var pnum = '<div class="pnum">' + toArabicDigits(n) + '</div>';
+        var body = /<div class="pnum">[\s\S]*?<\/div>/.test(inner)
+          ? inner.replace(/<div class="pnum">[\s\S]*?<\/div>/, pnum)
+          : inner + pnum;
+        return '<section class="writer-chapter"' + attrs + '>' + body + '</section>';
+      });
+    return out;
+  }
+
   /* HTML جاهز لحفظ PDF كالتنضيد (1.22): قواعد الطباعة نفسها تُحقن
      فوق أي نسخة قديمة (كتاب كاتب منضّد قبل 1.22 بلا body.writer ولا
      أرقام صفحات يتصلح عند التصدير)، وسكربت ملاءمة يفرض تخطيط
@@ -533,8 +783,11 @@
        حقن مكرر. أما حقن ما قبل 1.52 فلا يمنع: صفحة 1.51 تطول
        بمحتواها فيفصلها عارض Hilal صفحتين (شكواه) — يُحقن الجديد
        فوقه بقواعد أقوى فيغلبه، وتُخبز الملاءمة في أقسامه. */
-    if (html.indexOf('hullat152') >= 0) return html;
-    html = bakeWriterPageFit(html);
+    if (html.indexOf('hullat152') >= 0)
+      /* HTML محفوظ قبل 1.57: صفحته الطويلة تُوزَّع عند إعادة
+         تصديره وتُخبز ملاءمة صفحاتها الجديدة، بلا حقن مكرر */
+      return bakeWriterPageFit(splitLongWriterSections(html));
+    html = bakeWriterPageFit(splitLongWriterSections(html));
     var fitRules = PRINT_RULES.map(function (r) {
       return r[0].split(',').map(function (sel) {
         return 'html.printfit ' + sel.trim();
@@ -726,6 +979,7 @@
     renderBookHTML: renderBookHTML, bookCSS: bookCSS, bookToText: bookToText,
     printBookHTML: printBookHTML, printFitHTML: printFitHTML,
     estimateWriterPage: estimateWriterPage, bakeWriterPageFit: bakeWriterPageFit,
+    splitLongWriterSections: splitLongWriterSections,
     headingOf: headingOf, hadithOf: hadithOf, isVerseLine: isVerseLine,
     renderInline: renderInline, isValidUrl: isValidUrl
   };

@@ -59,15 +59,16 @@ ok(html.includes('window.innerWidth<200') &&
   w.dispatchEvent(new w.Event('resize'));
   await new Promise(r => setTimeout(r, 60));
   const secs = d.querySelectorAll('section.writer-chapter');
-  ok(secs.length === 2, 'صفحتا الكاتب موجودتان');
+  ok(secs.length >= 2, 'صفحتا الكاتب موجودتان (والأخيرة الطويلة بخط ٢١ وُزّعت في 1.57): ' + secs.length);
   ok(d.documentElement.classList.contains('screenfit'),
      'وضع الشاشة مفعّل في العارض الخارجي');
-  const last = secs[1], wrap = last.querySelector('.pfit');
-  ok(!!wrap && page2.every(v => wrap.textContent.includes(v)),
-     'الصفحة الأخيرة كاملة بكل أبياتها حتى آخر بيت');
+  const last = secs[secs.length - 1], wrap = last.querySelector('.pfit');
+  ok(!!wrap && page2.every(v => d.body.textContent.includes(v)) &&
+     last.textContent.includes('آخر بيت في الصفحة الأخيرة'),
+     'الصفحة الأخيرة كاملة بكل أبياتها حتى آخر بيت (موزعة في 1.57)');
   ok(last.getAttribute('data-printfit') === 'baked' &&
-     /--s:0\.\d+/.test(last.getAttribute('style')),
-     'تصغير مخبوز في الصفحة الأخيرة فلا نصف نص مفقود ولا فصل صفحتين');
+     /--s:(0\.\d+|1)/.test(last.getAttribute('style')),
+     'ملاءمة مخبوزة في الصفحة الأخيرة فلا نصف نص مفقود (1.57: موزعة بمقياس مقروء)');
   ok(html.includes('section.writer-chapter[data-printfit]') &&
      html.includes('height:171mm !important'),
      'ارتفاع الصفحة الأخيرة صفحة واحدة ١٧١مم بمحتواها المصغّر كله');
