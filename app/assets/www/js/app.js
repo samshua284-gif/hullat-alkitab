@@ -2151,7 +2151,7 @@
 
   /* حجم خط القراءة: القرصة والمنزلق مصدر واحد، يُحفظ ويُطبق على الكتب كلها */
   function fontPercent() { return Math.round(settings.font / FONT_BASE * 100); }
-  function applyFontSize(px, save) {
+  function applyFontSize(px, save, noFit) {
     settings.font = Math.round(Math.min(FONT_MAX, Math.max(FONT_MIN, px)) * 10) / 10;
     var body = $('bookBody');
     if (body) body.style.setProperty('font-size', settings.font + 'px', 'important');
@@ -2160,7 +2160,9 @@
     var pct = $('fontPct');
     if (pct) pct.textContent = 'حجم الخط: ' + E.toArabicDigits(fontPercent()) + '٪';
     if (save) store.set('settings', settings);
-    if (typeof paged !== 'undefined' && paged) fitPagedPages();
+    /* 1.70: أثناء قرصة الخط لا ملاءمة تصغّر الصفحة رجوعًا،
+       فالكلمات تكبر وتعيد تدفقها مالئة العرض والفراغ */
+    if (!noFit && typeof paged !== 'undefined' && paged) fitPagedPages();
     return settings.font;
   }
   var pinch = null, suppressClickUntil = 0, badgeTimer = null;
@@ -2192,12 +2194,23 @@
         pagedSwipe = null;
         layoutPaged();
       }
-      /* 1.69: قرصة كل كتاب منضّد — كاتب وغير كاتب — تكبّر الصفحة
-         نفسها كالمستورد تمامًا. قبلها كانت قرصة غير الكاتب تغيّر
-         حجم الخط: ملاءمة الصفحة تصغّرها بقدر ما كبر الخط فتختفي
-         الكتابة أو تصغر بدل أن تكبر، وعند رفع الإصبع إعادة تصفيح
-         الكتاب كله بمرساة قد تقفز لصفحة أخرى، وكل قرصة تالية
-         تتراكم فوقها. حجم الخط يبقى من منزلق الإعدادات وحده */
+      /* 1.70: ملاحظة Hilal بعد 1.69: تكبير صورة الصفحة بتحويل
+         بصري يخفي الكلمات والأسطر خارج الشاشة، والفراغ الكبير
+         في الصفحة لا يتماشى مع التكبير؛ الحل عنده تكبير الكلمات
+         لتملأ الفراغ. فقرصة المنضّد غير الكاتب تكبّر الخط نفسه:
+         الكلمات تعيد تدفقها مالئة عرض الصفحة وفراغها، وعند رفع
+         الإصبع إعادة تصفيح بقياس الخط الجديد مع بقاء موضعه
+         بمرساة أول نص صفحته، فلا كلمة تُخفى ولا خروج لصفحة أخرى.
+         كتاب الكاتب صفحاته كما كتبها متوازنة (شعرها صفحة واحدة
+         1.58) فقرصته تبقى تكبير صفحته كالمستورد */
+      if (typeof paged !== 'undefined' && paged && !paged.writer) {
+        pinch = { dist: touchDist(ev.touches), font: settings.font,
+                  reflow: true };
+        touchStart = null;
+        if (ev.cancelable) ev.preventDefault();
+        showPinchBadge();
+        return;
+      }
       if (typeof paged !== 'undefined' && paged) {
         var mid0 = touchMid(ev.touches);
         var page0 = paged.pages[paged.idx];
@@ -2243,7 +2256,18 @@
         applyPagedZoom();
         showPagedZoomBadge();
       } else {
-        applyFontSize(pinch.font * d / pinch.dist, false);
+        /* 1.70: خط أكبر بلا ملاءمة تصغّره، وأي تحويل ملاءمة سابق
+           على الصفحة الحالية يُرفع فتظهر الكلمات بحجمها الجديد
+           مالئة العرض، وما فاض عن أسفلها ينتقل لصفحات تالية عند
+           إعادة التصفيح برفع الإصبع لا يضيع */
+        applyFontSize(pinch.font * d / pinch.dist, false, true);
+        if (pinch.reflow && typeof paged !== 'undefined' && paged) {
+          var curPage = paged.pages[paged.idx];
+          var scaleEl = curPage && curPage.querySelector('.wpage-scale');
+          if (scaleEl) scaleEl.style.transform = '';
+          var fitEl2 = curPage && curPage.querySelector('.wpage-fit');
+          if (fitEl2) fitEl2.style.transform = '';
+        }
         showPinchBadge();
       }
     }

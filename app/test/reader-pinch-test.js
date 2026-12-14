@@ -1,5 +1,5 @@
-/* اختبار 1.2 محدّث 1.69: قرصة تكبير/تصغير الصفحة نفسها كالمستورد
-   (كانت خطًا فاختفت الكتابة وقفزت الصفحات)، والخط من المنزلق،
+/* اختبار 1.2 محدّث 1.70: قرصة المنضّد تكبّر الكلمات والخط وتعيد
+   تدفقها مالئة الصفحة (تكبير صورة الصفحة في 1.69 أخفى الكلمات)،
    ونقرة بلا تحديد، وضغط مطوّل للتحديد */
 const fs = require('fs');
 const path = require('path');
@@ -61,32 +61,32 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   touch('touchstart', two(100));
   const mv = touch('touchmove', two(150));
   ok(mv.defaultPrevented, 'حركة القرصة ممنوعة من تمرير/تحديد الصفحة');
-  ok(w.HullatApp.getPaged().zoom === 1.5 && fontPx() === 20,
-    'قرصة التكبير كبّرت الصفحة ×١٫٥ ولم تمسّ الخط');
+  ok(w.HullatApp.getPaged().zoom === 1 && fontPx() === 30,
+    'قرصة التكبير كبّرت الكلمات والخط إلى ١٥٠٪ بلا تكبير صورة الصفحة');
   ok(d.getElementById('pinchBadge').classList.contains('on'), 'مؤشر النسبة ظاهر أثناء القرصة');
   ok(d.getElementById('pinchBadge').textContent.includes('١٥٠'), 'المؤشر يعرض ١٥٠٪');
   touch('touchend', [two(150)[0]], [two(150)[1]]);
-  ok(fontPx() === 20 && +d.getElementById('fontRange').value === 20,
-    'الخط ومنزلقه بقيا كما هما بعد قرصة الصفحة');
+  ok(fontPx() === 30 && +d.getElementById('fontRange').value === 30,
+    'الخط ومنزلقه على الحجم الجديد بعد القرصة وإعادة التصفيح');
 
   // النقرة التالية للقرصة لا تبدّل الشريط
   body.querySelector('p.hadith').click();
   ok(!reader.classList.contains('immersive'), 'نقرة ما بعد القرصة لا تخفي الشريط');
 
-  // قرصة تصغير شديدة تُقصّ عند 70٪
+  // قرصة تصغير شديدة تُقصّ عند خط 70٪
   await sleep(500);
   touch('touchstart', two(200));
   touch('touchmove', two(40));
   touch('touchend', [two(40)[0]], [two(40)[1]]);
-  ok(w.HullatApp.getPaged().zoom === 0.7, 'قرصة التصغير توقفت عند ٧٠٪ من الصفحة');
+  ok(fontPx() === 14, 'قرصة التصغير توقفت عند خط ٧٠٪');
 
   // قرصة تكبير شديدة تُقصّ عند 220٪
   await sleep(500);
   touch('touchstart', two(50));
   touch('touchmove', two(400));
   touch('touchend', [two(400)[0]], [two(400)[1]]);
-  ok(w.HullatApp.getPaged().zoom === 4, 'قرصة التكبير توقفت عند ×٤ كالمستورد');
-  ok(d.getElementById('pinchBadge').textContent.includes('٤٠٠'), 'المؤشر يعرض ٤٠٠٪');
+  ok(fontPx() === 44, 'قرصة التكبير توقفت عند خط ٢٢٠٪');
+  ok(d.getElementById('pinchBadge').textContent.includes('٢٢٠'), 'المؤشر يعرض ٢٢٠٪');
 
   // المنزلق يحرّك الخط نفسه ويحفظ
   const range = d.getElementById('fontRange');

@@ -1,9 +1,7 @@
-/* اختبار 1.69: شكوى Hilal بعد 1.68 «الكتب المستوردة طبيعية في
-   التصغير والتكبير، لكن الكتب المنضدة عند التكبير تخرج إلى صفحات
-   أخرى أو تختفي الكتابة». السبب: قرصة المنضّد غير الكاتب كانت
-   تغيّر حجم الخط لا تكبّر الصفحة، فملاءمة الصفحة تصغّرها بقدر ما
-   كبر الخط، وعند رفع الإصبع إعادة تصفيح بمرساة تقفز. الآن قرصة
-   كل منضّد تكبّر الصفحة نفسها كالمستورد، بلا خط ولا تصفيح. */
+/* اختبار 1.69 محدّث 1.70: تكبير صورة الصفحة أخفى الكلمات والأسطر
+   والفراغ لم يتماشَ معه، فقرصة المنضّد غير الكاتب تكبّر الكلمات
+   والخط وتعيد تدفقها وتصفيحها بموضعه؛ كتاب الكاتب يبقى تكبير
+   صفحته المتوازنة كالمستورد. */
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require(process.env.HOME + '/workspace/hullat-alkitab-app/deps/node_modules/jsdom');
@@ -75,59 +73,42 @@ function lift(w, body, x, y) {
   const fontBefore = parseFloat(body.style.getPropertyValue('font-size'));
   const textBefore = page.textContent.replace(/\s+/g, ' ').trim().slice(0, 40);
 
-  /* قرصة ×٢: الصفحة نفسها تكبر، لا خط ولا تصفيح ولا قفز */
-  pinch(w, body, 100, 200);
+  const anchor = page.querySelector('.wpage-scale').firstElementChild
+    .textContent.replace(/\s+/g, ' ').trim().slice(0, 30);
+  /* قرصة ×٢: الكلمات والخط يكبران ويعيدان التدفق والتصفيح */
+  pinch(w, body, 100, 200); lift(w, body, 295, 400);
   await sleep(30);
-  ok(paged().zoom === 2 && paged().idx === 5,
-     'قرصة كبّرت صفحة المنضّد ×٢ وبقيت صفحتها: zoom=' + paged().zoom + ' idx=' + paged().idx);
-  ok(parseFloat(body.style.getPropertyValue('font-size')) === fontBefore &&
-     paged().pages.length === pagesBefore,
-     'حجم الخط وعدد الصفحات لم يتغيرا: لا إعادة تصفيح عند التكبير');
-  ok(page.querySelector('.wpage-fit').style.transform.includes('scale(2)'),
-     'الكتابة مكبّرة ظاهرة بتحويل الصفحة: ' +
-     page.querySelector('.wpage-fit').style.transform);
+  ok(paged().zoom === 1 &&
+     parseFloat(body.style.getPropertyValue('font-size')) === fontBefore * 2,
+     'قرصة كبّرت الكلمات والخط ×٢ بلا تكبير صورة الصفحة');
+  ok(paged().pages.length > pagesBefore,
+     'إعادة تصفيح بصفحات أكثر مالئة الفراغ: ' + pagesBefore +
+     ' ← ' + paged().pages.length);
+  ok(paged().pages[paged().idx].textContent.replace(/\s+/g, ' ')
+       .includes(anchor),
+     'موضعه باقٍ: أول نص صفحته في الصفحة الحالية بعد التكبير');
+  ok(!paged().pages[paged().idx].querySelector('.wpage-fit')
+       .style.transform.includes('scale(2)'),
+     'لا تحويل بصري يخفي كلمات أو أسطر خارج الشاشة');
 
-  /* الإصبع الباقي بعد القرصة يسحب المكبّرة داخل صفحتها */
-  const tx0 = paged().tx;
-  clock += 60;
-  touch(w, body, 'touchmove', [{ clientX: 245, clientY: 350 }]);
-  lift(w, body, 245, 350);
-  await sleep(450);
-  ok(paged().idx === 5 && paged().tx !== tx0 && paged().ty < 0,
-     'سحب الإصبع الباقي حرّك المكبّرة داخل صفحتها بلا تقليب: ' +
-     Math.round(paged().tx) + ',' + Math.round(paged().ty));
-
-  /* قرصة ثانية فوق المكبّرة ×١٫٥ = ×٣، وثالثة تصغيرًا ترجع ×١٫٥ */
-  pinch(w, body, 100, 150); lift(w, body, 270, 400);
-  await sleep(30);
-  ok(paged().zoom === 3 && paged().idx === 5,
-     'قرصة متكررة كبّرت إلى ×٣ في الصفحة نفسها');
+  /* قرصة تصغير ترجع الخط والتصفيح، وموضعه باقٍ */
   pinch(w, body, 200, 100); lift(w, body, 245, 400);
   await sleep(30);
-  ok(paged().zoom === 1.5 && paged().idx === 5 &&
-     paged().pages.length === pagesBefore,
-     'قرصة تصغير رجعت ×١٫٥ بلا خروج لصفحة أخرى');
-
-  /* سحب عنيف وهي مكبّرة لا يخرج الكتابة ولا يقلّب إلا عند الحافة */
-  clock += 1000;
-  touch(w, body, 'touchstart', [{ clientX: 195, clientY: 200 }]);
-  clock += 60;
-  touch(w, body, 'touchmove', [{ clientX: 195, clientY: 900 }]);
-  lift(w, body, 195, 900);
-  await sleep(450);
-  ok(paged().idx === 5 && paged().ty <= 0 && paged().ty >= -350,
-     'سحب لأسفل بقيت الكتابة في شاشتها: ty=' + Math.round(paged().ty));
+  ok(parseFloat(body.style.getPropertyValue('font-size')) === fontBefore &&
+     paged().pages[paged().idx].textContent.replace(/\s+/g, ' ')
+       .includes(anchor),
+     'قرصة تصغير أعادت الخط وبقي موضعه بلا خروج لصفحة أخرى');
   ok(paged().pages[paged().idx].textContent.replace(/\s+/g, ' ')
-       .includes(textBefore),
-     'نص الصفحة نفسه ظاهر بعد كل القرصات والسحب');
+       .includes(textBefore.slice(0, 30)),
+     'نص الصفحة نفسه ظاهر بعد القرصات');
 
   /* منزلق الخط في الإعدادات: يغيّر الخط ويعيد التصفيح عند انتهائه */
   const range = d.getElementById('fontRange');
-  range.value = 30;
+  range.value = 36;
   range.dispatchEvent(new w.Event('input', { bubbles: true }));
   range.dispatchEvent(new w.Event('change', { bubbles: true }));
   await sleep(50);
-  ok(parseFloat(body.style.getPropertyValue('font-size')) === 30 &&
+  ok(parseFloat(body.style.getPropertyValue('font-size')) === 36 &&
      paged().pages.length > pagesBefore,
      'منزلق الخط كبّر الخط وأعاد التصفيح بصفحات أكثر: ' +
      pagesBefore + ' ← ' + paged().pages.length);
