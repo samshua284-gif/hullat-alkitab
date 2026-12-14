@@ -596,14 +596,28 @@ public class MainActivity extends Activity {
                 gray = new int[w * h];
                 for (int i = 0; i < px.length; i++) gray[i] = Color.red(px[i]);
             }
-            /* تنعيم غاوس خفيف sigma=0.7 بنواة 5x5 قابلة للفصل بدل حدّة unsharp:
-               قياس 1.13 على 6 صفحات حقيقية (مقامات مصوّرة وشمائل حديثة وصفحة
-               «رسالة من غريق»): F1 الكلمات 50.0 بالحدة ← 57.9 بالتنعيم،
-               ومع المصحّح الأوسع 52.6 ← 63.2. التنعيم يخفف أثر التشكيل
-               والضجيج فلا يخترع المحرك كلمات مشوّهة. */
+            /* قياس 1.64 على 8 صفحات معروفة النص (مقامات مشكّلة وشمائل
+               وصفحة حقوق نشر كالتي في لقطة Hilal وصفحة حديثة، 599 كلمة،
+               خط الأنابيب كاملًا تنظيفًا وتصحيحًا): تصغير الصفحة إلى ثلثي
+               عرضها (~1333) قبل القراءة مع تنعيم sigma=0.5 رفع F1 الكلمات
+               75.7 ← 78.1 والصحيحة 417 ← 447، وصفحة الحقوق بقيت كاملة،
+               وهو أخف على هاتف ضعيف أيضًا. الحدة وحدها رفعت المجموع
+               أكثر لكنها أفسدت صفحة الحقوق المتفرقة فلم تُعتمد، وPSM غير 6
+               والحشو الأبيض وOtsu والتكبير كلها دون الأساس أو أفسدت صفحة.
+               التنعيم أصله قياس 1.13: يخفف أثر التشكيل والضجيج فلا يخترع
+               المحرك كلمات مشوّهة مقطوعة الأحرف. */
+            if (w > 1400) {
+                int nw = 1333, nh = Math.max(1, h * nw / w);
+                Bitmap scaled = Bitmap.createScaledBitmap(bmp, nw, nh, true);
+                if (scaled != bmp) bmp.recycle();
+                bmp = scaled; w = nw; h = nh;
+                px = new int[w * h]; bmp.getPixels(px, 0, w, 0, 0, w, h);
+                gray = new int[w * h];
+                for (int i = 0; i < px.length; i++) gray[i] = Color.red(px[i]);
+            }
             double[] k = new double[5];
             double ksum = 0;
-            for (int i = -2; i <= 2; i++) { k[i + 2] = Math.exp(-(i * i) / (2 * 0.7 * 0.7)); ksum += k[i + 2]; }
+            for (int i = -2; i <= 2; i++) { k[i + 2] = Math.exp(-(i * i) / (2 * 0.5 * 0.5)); ksum += k[i + 2]; }
             for (int i = 0; i < 5; i++) k[i] /= ksum;
             float[] tmp = new float[w * h];
             for (int y = 0; y < h; y++)
@@ -832,7 +846,7 @@ public class MainActivity extends Activity {
            1.11: نصف صفحة 31 من «رسالة من غريق» مفقود). مجلد جديد بإصدار
            الإعدادات الحالية (معالجة 1.5 + عتبة 10 + ترتيب كتل) يعيد قراءة
            الصفحات مرة واحدة بالإعدادات المقاسة ولا يمسّ القديم. */
-        File dir = new File(new File(getFilesDir(), "ocr-v6"),
+        File dir = new File(new File(getFilesDir(), "ocr-v7"),
             id.replaceAll("[^A-Za-z0-9_-]", "_"));
         if (!dir.exists()) dir.mkdirs();
         return dir;

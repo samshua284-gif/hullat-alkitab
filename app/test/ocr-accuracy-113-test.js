@@ -9,9 +9,9 @@ const ok = (c, n) => { console.log((c ? 'PASS' : 'FAIL') + ' ' + n); if (!c) fai
 
 const java = fs.readFileSync(process.env.HOME +
   '/workspace/hullat-alkitab/app/java/com/hullat/alkitab/MainActivity.java', 'utf8');
-ok(java.includes('تنعيم غاوس خفيف sigma=0.7'), 'تنعيم غاوس 0.7 في المعالجة القبلية');
+ok(java.includes('تنعيم sigma=0.5'), 'تنعيم 0.5 بعد تصغير الثلثين في المعالجة القبلية');
 ok(!java.includes('1.6f * (c -'), 'حدّة unsharp القديمة محذوفة');
-ok(java.includes('"ocr-v6"'), 'ذاكرة OCR بإصدار جديد فتُعاد القراءة بالإعدادات المقاسة');
+ok(java.includes('"ocr-v7"'), 'ذاكرة OCR بإصدار جديد فتُعاد القراءة بالإعدادات المقاسة');
 
 (async () => {
   const html = fs.readFileSync(path.join(WWW, 'index.html'), 'utf8');

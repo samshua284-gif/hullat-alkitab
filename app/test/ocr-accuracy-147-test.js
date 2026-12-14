@@ -16,8 +16,8 @@ const ok = (c, n) => { console.log((c ? 'PASS' : 'FAIL') + ' ' + n); if (!c) fai
 const java = fs.readFileSync(process.env.HOME +
   '/workspace/hullat-alkitab/app/java/com/hullat/alkitab/MainActivity.java', 'utf8');
 ok(java.includes('if (conf < 80f) low.put(t);'), 'قائمة منخفضة الثقة <80 للتصحيح والمراجعة');
-ok(java.includes('"ocr-v6"'), 'ذاكرة OCR بإصدار جديد فتُعاد القراءة بالإعدادات المقاسة');
-ok(java.includes('تنعيم غاوس خفيف sigma=0.7'), 'التنعيم 0.7 باقٍ: بدائله لم تثبت على صفحات التحقق');
+ok(java.includes('"ocr-v7"'), 'ذاكرة OCR بإصدار جديد فتُعاد القراءة بالإعدادات المقاسة');
+ok(java.includes('تنعيم sigma=0.5'), 'التنعيم 0.5 مع تصغير الثلثين: قياس 1.64');
 
 (async () => {
   const html = fs.readFileSync(path.join(WWW, 'index.html'), 'utf8');
