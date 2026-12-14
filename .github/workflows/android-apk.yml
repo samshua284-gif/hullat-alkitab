@@ -63,8 +63,8 @@ jobs:
           find app/assets/www/js -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Build and sign APK
         env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
-          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
           SRC_DIR: ${{ github.workspace }}/app
           WORK_DIR: ${{ github.workspace }}/build-work
           DEPS_DIR: ${{ github.workspace }}/deps
