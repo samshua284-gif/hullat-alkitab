@@ -136,6 +136,28 @@ function boot(mem) {
      book.html.includes('بيت ثان من القصيدة هنا'),
      'القصير حقًا متنه القصير كامل في مكتبته لا فارغ');
 
+  /* غلاف مربع المكتبة: «الجمل في اللغه» كاملًا لا «الجمل في» فقط،
+     والعنوان الطويل خطه أصغر تلقائيًا ويلتف داخل المربع */
+  const mem2 = { 'hullat.books': JSON.stringify([
+    { id: 'u1', title: 'الجمل في اللغه', author: 'هلال الدرعي', html: '<p>متن</p>' },
+    { id: 'u2', title: 'مقامات بديع الزمان الهمذاني صياغة معاصرة جدًا', author: '', html: '<p>متن</p>' },
+    { id: 'u3', title: 'كتاب مستورد بعنوان طويل جدًا يتجاوز المربع', author: '', kind: 'pdf', pages: 9 }
+  ]) };
+  const w2 = boot(mem2), d2 = w2.document;
+  const covers = [...d2.querySelectorAll('.bookcover')];
+  const c1 = covers.find(c => c.textContent.includes('الجمل'));
+  ok(!!c1 && c1.textContent.includes('الجمل في اللغه'),
+     'غلاف «الجمل في اللغه» يظهر كاملًا بكلمة «اللغه»');
+  const c2 = covers.find(c => c.textContent.includes('صياغة'));
+  const size2 = parseFloat(c2.querySelector('span').style.fontSize);
+  const size1 = parseFloat(c1.querySelector('span').style.fontSize);
+  ok(c2.textContent.includes('مقامات بديع الزمان الهمذاني صياغة معاصرة جدًا') &&
+     size2 < size1,
+     'العنوان الطويل كامل على الغلاف وبخط أصغر تلقائيًا (' + size1 + ' ← ' + size2 + ')');
+  const c3 = covers.find(c => c.textContent.includes('مستورد'));
+  ok(!!c3 && c3.textContent.includes('يتجاوز المربع'),
+     'غلاف المستورد عنوانه كامل أيضًا');
+
   console.log(fail ? ('FAILURES ' + fail) : 'ALL PASS');
   process.exit(fail ? 1 : 0);
 })();

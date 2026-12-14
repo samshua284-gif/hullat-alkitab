@@ -137,6 +137,17 @@
   };
 
   /* ---------- المكتبة ---------- */
+  /* غلاف مربع المكتبة: العنوان كاملًا مهما طال (1.42: «الجمل في اللغه»
+     كان يظهر «الجمل في» فقط لأن الغلاف أخذ أول كلمتين) — خطه يصغر
+     تلقائيًا بطول العنوان ويلتف أسطرًا داخل المربع */
+  function coverTitle(t, icon) {
+    var len = String(t).length;
+    var size = len <= 12 ? 13 : len <= 20 ? 11.5 : len <= 32 ? 10 :
+      len <= 48 ? 9 : 8;
+    if (icon) size = Math.max(8, size - 1);
+    return (icon ? icon + '<br>' : '') +
+      '<span style="font-size:' + size + 'px">' + E.esc(t) + '</span>';
+  }
   function allBooks() {
     /* الاسم الذي اختاره في مكتبته (1.21) يظهر في البطاقة و«أكمل
        قراءتك» والقارئ، ولا يمسّ مسودة الكاتب ولا أصل الكتاب */
@@ -144,17 +155,17 @@
       var t = customTitles[b.id] || b.title;
       return { id: b.id, title: t, author: b.author, meta: b.meta, asset: b.asset,
         cls: b.cls,
-        cover: customTitles[b.id] ? t.split(' ').slice(0, 2).map(E.esc).join('<br>') : b.cover };
+        cover: customTitles[b.id] ? coverTitle(t) : b.cover };
     });
     return bundled.concat(userBooks.map(function (b, i) {
       var t = customTitles[b.id] || b.title;
       if (b.kind === 'pdf') return {
         id: b.id, title: t, author: b.author || 'كتاب مستورد',
         meta: 'PDF · ' + E.toArabicDigits(b.pages || 0) + ' صفحة', cls: 'cpdf',
-        cover: '📕<br>' + t.split(' ').slice(0, 2).map(E.esc).join('<br>'),
+        cover: coverTitle(t, '📕'),
         user: true, kind: 'pdf', pages: b.pages
       };
-      return { id: b.id, title: t, author: b.author || '', meta: 'من مكتبتي', cls: 'c' + (3 + (i % 4)), cover: t.split(' ').slice(0, 2).map(E.esc).join('<br>'), user: true };
+      return { id: b.id, title: t, author: b.author || '', meta: 'من مكتبتي', cls: 'c' + (3 + (i % 4)), cover: coverTitle(t), user: true };
     }));
   }
   function renderLibrary(filter) {

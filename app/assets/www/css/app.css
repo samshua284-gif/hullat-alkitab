@@ -49,7 +49,8 @@ body.theme-modern .feat{background:linear-gradient(135deg,#0d3f96,#1458d4)}
 .btn.small{padding:4px 10px;font-size:12px;margin-top:4px}
 .grid{display:flex;flex-wrap:wrap;gap:9px;padding:0 12px}
 .book{width:calc(25% - 7px);text-align:center;cursor:pointer}
-.bookcover{height:80px;border-radius:8px;padding:8px 3px;font-size:13px;font-weight:bold;line-height:1.45;color:#f5d97e;border:1.5px solid var(--gold);display:flex;align-items:center;justify-content:center}
+.bookcover{height:80px;border-radius:8px;padding:8px 3px;font-size:13px;font-weight:bold;line-height:1.4;color:#f5d97e;border:1.5px solid var(--gold);display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden}
+.bookcover span{display:block;overflow-wrap:break-word}
 .c1{background:linear-gradient(180deg,#14532d,#0c3520)}.c2{background:linear-gradient(180deg,#7a1f1f,#4d1212)}
 .c3{background:linear-gradient(180deg,#1e3a5f,#12253f)}.c4{background:linear-gradient(180deg,#5b3a8a,#38235c)}
 .c5{background:linear-gradient(180deg,#8a5a2b,#5f3d1a)}.c6{background:linear-gradient(180deg,#0f5e5c,#083836)}
