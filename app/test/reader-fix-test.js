@@ -10,7 +10,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   const appCss = fs.readFileSync(path.join(WWW, 'css/app.css'), 'utf8');
   ok(!/(^|\n)\.cover\{/.test(appCss), 'لا صنف .cover عام في app.css يصادم غلاف الكتاب');
-  ok(/\.bookcover\{height:104px/.test(appCss), 'بطاقة المكتبة صارت .bookcover');
+  ok(/\.bookcover\{height:80px/.test(appCss), 'بطاقة المكتبة صارت .bookcover');
   ok(!appCss.includes('</style>'), 'لا وسم </style> شارد في app.css');
   ok(/#view-reader\.immersive \.rbar[^{]*\{[^}]*translateY\(-110%\)/.test(appCss), 'CSS إخفاء الشريط في الوضع الصافي');
 

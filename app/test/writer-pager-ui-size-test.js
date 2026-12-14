@@ -64,16 +64,16 @@ ok(ed.textContent.includes('الثانية') &&
 
 /* أحجام الواجهة أصغر باعتدال، وخط الكتاب المختار لا يُمسّ */
 const css = fs.readFileSync(path.join(WWW, 'css/app.css'), 'utf8');
-ok(/\.hero h1\{font-size:28px/.test(css) && /\.hero\{[^}]*padding:20px 16px 32px/.test(css),
-   'الترويسة أصغر: عنوان ٢٨ وحشوة أخفّ');
-ok(/input\[type=text\],textarea,select\{[^}]*font-size:15px/.test(css) &&
-   /label\.f\{[^}]*font-size:14px/.test(css) &&
-   /\.note\{font-size:13px/.test(css),
-   'الحقول ١٥ والعناوين ١٤ والملحوظات ١٣');
-ok(/\.btn\{[^}]*font-size:15px/.test(css) && /\.btn\.small\{[^}]*font-size:13px/.test(css) &&
-   /\.nav button\{[^}]*font-size:14px/.test(css),
+ok(/\.hero h1\{font-size:25px/.test(css) && /\.hero\{[^}]*padding:16px 14px 26px/.test(css),
+   'الترويسة أصغر: عنوان ٢٥ (1.40) وحشوة أخفّ');
+ok(/input\[type=text\],textarea,select\{[^}]*font-size:14px/.test(css) &&
+   /label\.f\{[^}]*font-size:13px/.test(css) &&
+   /\.note\{font-size:12px/.test(css),
+   'الحقول ١٤ والعناوين ١٣ والملحوظات ١٢ (1.40)');
+ok(/\.btn\{[^}]*font-size:14px/.test(css) && /\.btn\.small\{[^}]*font-size:12px/.test(css) &&
+   /\.nav button\{[^}]*font-size:13px/.test(css),
    'الأزرار والتبويبات أصغر قليلًا');
-ok(/\.bookcover\{height:104px/.test(css) && /\.colorpick\{width:100%;height:40px/.test(css),
+ok(/\.bookcover\{height:80px/.test(css) && /\.colorpick\{width:100%;height:36px/.test(css),
    'بطاقات المكتبة واختيار اللون أصغر');
 ok(/#bookBody\{font-size:var\(--bookfont,20px\)/.test(css),
    'خط القراءة الافتراضي كما هو — حجم كتابه المختار لا يُمسّ');

@@ -1,8 +1,9 @@
 @font-face{font-family:'Noto Naskh Arabic';src:url('../fonts/NotoNaskhArabic-Regular.ttf')}
 @font-face{font-family:'Noto Naskh Arabic';src:url('../fonts/NotoNaskhArabic-Bold.ttf');font-weight:bold}
-/* 1.38: صفحات التطبيق أصغر قليلًا بأمر Hilal — عناصر الواجهة
-   وحقولها وخطوطها أخفّ بقدر معتدل متناسق، دون مساس بحجم
-   خط كتابه المختار في القراءة (#bookBody) والتنضيد. */
+/* 1.40: مربعات كتب المكتبة أصغر (أربعة في الصف) وواجهة صفحات
+   التطبيق أصغر قليلًا زيادة على 1.38 بأمر Hilal — عناصر وحقول
+   وخطوط أخفّ بقدر معتدل متناسق، دون مساس بحجم خط كتابه
+   المختار في القراءة (#bookBody) والتنضيد. */
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
 body{font-family:'Noto Naskh Arabic','Traditional Arabic',serif;direction:rtl;background:var(--bg);color:var(--ink);-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
@@ -19,76 +20,76 @@ body.theme-heritage{--bg:#fdf8ec;--ink:#2b2118;--accent:#0f5e5c;--card:#ffffff;-
 body.theme-night{--bg:#10131c;--ink:#e8e4d8;--accent:#e9c766;--card:#1c2130;--muted:#9aa3b8;--nav:#161b29;--navink:#e9c766}
 body.theme-modern{--bg:#ffffff;--ink:#17202b;--accent:#1458d4;--card:#eef2f8;--muted:#7a8699;--nav:#ffffff;--navink:#1458d4}
 body.theme-desert{--bg:#f7ead2;--ink:#3d2a17;--accent:#8a5a2b;--card:#fff8ea;--muted:#8a6d4a;--nav:#1c1409;--navink:#d9b878}
-.view{display:none;padding-bottom:64px;min-height:100vh}
+.view{display:none;padding-bottom:56px;min-height:100vh}
 .view.on{display:block}
-.hero{background:linear-gradient(180deg,#1a2340 0%,#3a2c50 34%,#8a4b2a 62%,#c98a3d 82%,#e8c078 100%);color:#fdf3df;padding:20px 16px 32px;position:relative}
+.hero{background:linear-gradient(180deg,#1a2340 0%,#3a2c50 34%,#8a4b2a 62%,#c98a3d 82%,#e8c078 100%);color:#fdf3df;padding:16px 14px 26px;position:relative}
 body.theme-heritage .hero{background:linear-gradient(180deg,#0a3f3e,#0f5e5c 70%,#17807c)}
 body.theme-night .hero{background:linear-gradient(180deg,#0a0d16,#141a2e 70%,#232a45)}
 body.theme-modern .hero{background:linear-gradient(180deg,#0d3f96,#1458d4 75%,#3d7be0)}
-.hero .stars{color:#ffe9a8;letter-spacing:5px;text-align:left;font-size:12px}
-.hero h1{font-size:28px;color:var(--gold2);margin:6px 0 2px}
-.hero .sub{font-size:14px}
-.shield{position:absolute;left:16px;top:28px;width:46px;height:54px;background:linear-gradient(180deg,#f5d97e,#c9a227);color:#3d2a17;text-align:center;font-size:23px;line-height:46px;border-radius:8px 8px 28px 28px;border:1px solid #8a6d1f}
-.wrap{padding:0 14px}
-.searchbar{margin:-20px 14px 0;background:var(--card);border:1.5px solid var(--gold);border-radius:20px;padding:3px 14px;display:flex;align-items:center;position:relative;box-shadow:0 4px 14px rgba(60,40,10,.18)}
-.searchbar input{flex:1;border:none;background:none;font:inherit;font-size:15px;color:var(--ink);padding:8px 4px;outline:none}
-h2.sec{font-size:17px;color:var(--accent);margin:18px 14px 8px}
+.hero .stars{color:#ffe9a8;letter-spacing:4px;text-align:left;font-size:11px}
+.hero h1{font-size:25px;color:var(--gold2);margin:6px 0 2px}
+.hero .sub{font-size:13px}
+.shield{position:absolute;left:14px;top:22px;width:40px;height:47px;background:linear-gradient(180deg,#f5d97e,#c9a227);color:#3d2a17;text-align:center;font-size:20px;line-height:40px;border-radius:8px 8px 28px 28px;border:1px solid #8a6d1f}
+.wrap{padding:0 12px}
+.searchbar{margin:-16px 12px 0;background:var(--card);border:1.5px solid var(--gold);border-radius:18px;padding:2px 12px;display:flex;align-items:center;position:relative;box-shadow:0 4px 14px rgba(60,40,10,.18)}
+.searchbar input{flex:1;border:none;background:none;font:inherit;font-size:14px;color:var(--ink);padding:6px 4px;outline:none}
+h2.sec{font-size:16px;color:var(--accent);margin:14px 12px 6px}
 h2.sec .orn{color:var(--gold)}
-.feat{margin:0 14px;border-radius:14px;padding:13px;color:#fff8ea;background:linear-gradient(135deg,#8a5a2b,#a9713a);border:1.5px solid var(--gold)}
+.feat{margin:0 12px;border-radius:12px;padding:10px 12px;color:#fff8ea;background:linear-gradient(135deg,#8a5a2b,#a9713a);border:1.5px solid var(--gold)}
 body.theme-heritage .feat{background:linear-gradient(135deg,#0a3f3e,#0f5e5c)}
 body.theme-night .feat{background:linear-gradient(135deg,#232a45,#141a2e)}
 body.theme-modern .feat{background:linear-gradient(135deg,#0d3f96,#1458d4)}
-.feat .t{font-size:20px;font-weight:bold;color:var(--gold2)}
-.feat .a{font-size:13px}
-.prog{margin-top:10px;height:7px;background:rgba(255,248,234,.35);border-radius:4px;overflow:hidden}
-.prog i{display:block;height:7px;background:var(--gold2);border-radius:4px}
-.pl{font-size:12px;margin-top:4px}
-.btn{display:inline-block;margin-top:10px;padding:7px 18px;border-radius:12px;font-size:15px;font-weight:bold;background:var(--gold2);color:#5a3a12;border:none;font-family:inherit;cursor:pointer}
+.feat .t{font-size:17px;font-weight:bold;color:var(--gold2)}
+.feat .a{font-size:12px}
+.prog{margin-top:7px;height:6px;background:rgba(255,248,234,.35);border-radius:4px;overflow:hidden}
+.prog i{display:block;height:6px;background:var(--gold2);border-radius:4px}
+.pl{font-size:11px;margin-top:3px}
+.btn{display:inline-block;margin-top:8px;padding:6px 16px;border-radius:11px;font-size:14px;font-weight:bold;background:var(--gold2);color:#5a3a12;border:none;font-family:inherit;cursor:pointer}
 .btn.alt{background:var(--card);color:var(--accent);border:1.5px solid var(--gold)}
-.btn.small{padding:5px 12px;font-size:13px;margin-top:5px}
-.grid{display:flex;flex-wrap:wrap;gap:10px;padding:0 14px}
-.book{width:calc(33.333% - 8px);text-align:center;cursor:pointer}
-.bookcover{height:104px;border-radius:9px;padding:11px 5px;font-size:15px;font-weight:bold;line-height:1.6;color:#f5d97e;border:1.5px solid var(--gold);display:flex;align-items:center;justify-content:center}
+.btn.small{padding:4px 10px;font-size:12px;margin-top:4px}
+.grid{display:flex;flex-wrap:wrap;gap:9px;padding:0 12px}
+.book{width:calc(25% - 7px);text-align:center;cursor:pointer}
+.bookcover{height:80px;border-radius:8px;padding:8px 3px;font-size:13px;font-weight:bold;line-height:1.45;color:#f5d97e;border:1.5px solid var(--gold);display:flex;align-items:center;justify-content:center}
 .c1{background:linear-gradient(180deg,#14532d,#0c3520)}.c2{background:linear-gradient(180deg,#7a1f1f,#4d1212)}
 .c3{background:linear-gradient(180deg,#1e3a5f,#12253f)}.c4{background:linear-gradient(180deg,#5b3a8a,#38235c)}
 .c5{background:linear-gradient(180deg,#8a5a2b,#5f3d1a)}.c6{background:linear-gradient(180deg,#0f5e5c,#083836)}
-.book .bt{font-size:13px;margin-top:4px;color:var(--ink);line-height:1.4}
-.book .ba{font-size:11px;color:var(--muted)}
+.book .bt{font-size:12px;margin-top:3px;color:var(--ink);line-height:1.35}
+.book .ba{font-size:10px;color:var(--muted);line-height:1.35}
 .nav{position:fixed;bottom:0;right:0;left:0;background:var(--nav);color:var(--navink);display:flex;z-index:50;border-top:1px solid rgba(201,162,39,.4)}
-.nav button{flex:1;background:none;border:none;color:inherit;font:inherit;font-size:14px;padding:11px 0 14px;cursor:pointer}
+.nav button{flex:1;background:none;border:none;color:inherit;font:inherit;font-size:13px;padding:9px 0 11px;cursor:pointer}
 .nav button.on{color:var(--gold2);font-weight:bold}
 body.theme-modern .nav button.on{color:#1458d4}
-.card{background:var(--card);border:1px solid rgba(201,162,39,.5);border-radius:12px;padding:11px 14px;margin:10px 14px}
-.card .t{font-size:16px;font-weight:bold;color:var(--accent)}
-.card .d{font-size:13px;color:var(--muted);line-height:1.7}
-label.f{display:block;margin:11px 14px 3px;font-size:14px;color:var(--accent);font-weight:bold}
-input[type=text],textarea,select{width:calc(100% - 28px);margin:0 14px;padding:8px 11px;border:1.5px solid var(--gold);border-radius:11px;background:var(--card);color:var(--ink);font:inherit;font-size:15px}
-textarea{min-height:112px;line-height:1.8}
+.card{background:var(--card);border:1px solid rgba(201,162,39,.5);border-radius:11px;padding:9px 12px;margin:8px 12px}
+.card .t{font-size:15px;font-weight:bold;color:var(--accent)}
+.card .d{font-size:12px;color:var(--muted);line-height:1.65}
+label.f{display:block;margin:9px 12px 2px;font-size:13px;color:var(--accent);font-weight:bold}
+input[type=text],textarea,select{width:calc(100% - 24px);margin:0 12px;padding:7px 10px;border:1.5px solid var(--gold);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
+textarea{min-height:96px;line-height:1.75}
 #mkText{height:50vh;min-height:260px;overflow-y:auto;resize:vertical}
 #mkCount{text-align:left;margin:2px 0 0}
-.row{display:flex;gap:8px;padding:0 14px;flex-wrap:wrap}
+.row{display:flex;gap:7px;padding:0 12px;flex-wrap:wrap}
 .row .btn{flex:1;text-align:center}
-.themes{display:flex;gap:8px;padding:0 14px}
-.theme{flex:1;border-radius:11px;padding:11px 3px;text-align:center;cursor:pointer;border:2px solid transparent;font-size:14px;font-weight:bold}
+.themes{display:flex;gap:7px;padding:0 12px}
+.theme{flex:1;border-radius:10px;padding:9px 3px;text-align:center;cursor:pointer;border:2px solid transparent;font-size:13px;font-weight:bold}
 .theme.on{border-color:var(--gold)}
 .th-desert{background:linear-gradient(180deg,#3a2c50,#c98a3d);color:#fdf3df}
 .th-heritage{background:#0f5e5c;color:#fdf8ec}
 .th-night{background:#10131c;color:#e9c766}
 .th-modern{background:#1458d4;color:#fff}
-input[type=range]{width:calc(100% - 28px);margin:5px 14px;accent-color:var(--accent)}
-.note{font-size:13px;color:var(--muted);line-height:1.75;padding:0 14px}
+input[type=range]{width:calc(100% - 24px);margin:4px 12px;accent-color:var(--accent)}
+.note{font-size:12px;color:var(--muted);line-height:1.7;padding:0 12px}
 .result{cursor:pointer}
 .result:active{opacity:.7}
-.spin{text-align:center;padding:22px;color:var(--accent);font-size:16px}
+.spin{text-align:center;padding:18px;color:var(--accent);font-size:15px}
 /* القارئ */
 #reader{padding-bottom:0}
 #view-reader{padding-top:var(--rbarh,56px);transition:padding-top .25s}
 #view-reader.immersive{padding-top:0}
-.rbar{position:fixed;top:0;right:0;left:0;background:var(--nav);color:var(--navink);display:flex;align-items:center;gap:2px;padding:8px 6px;z-index:60;flex-wrap:wrap;transition:transform .25s,opacity .25s}
+.rbar{position:fixed;top:0;right:0;left:0;background:var(--nav);color:var(--navink);display:flex;align-items:center;gap:2px;padding:6px 4px;z-index:60;flex-wrap:wrap;transition:transform .25s,opacity .25s}
 #view-reader.immersive .rbar,#view-reader.selecting .rbar{transform:translateY(-110%);opacity:0;pointer-events:none}
-.rbar button{background:none;border:none;color:inherit;font:inherit;font-size:14px;padding:6px 8px;cursor:pointer;border-radius:9px}
+.rbar button{background:none;border:none;color:inherit;font:inherit;font-size:13px;padding:5px 6px;cursor:pointer;border-radius:9px}
 .rbar button.on{color:var(--gold2);font-weight:bold}
-.rbar .rt{flex:1;font-size:15px;font-weight:bold;color:var(--gold2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
+.rbar .rt{flex:1;font-size:14px;font-weight:bold;color:var(--gold2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
 #bookBody{font-size:var(--bookfont,20px);touch-action:pan-y;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;scroll-margin-top:calc(var(--rbarh,56px) + 12px)}
 #pinchBadge{position:fixed;top:calc(var(--rbarh,56px) + 14px);left:50%;transform:translateX(-50%);background:rgba(28,20,9,.88);color:#f5d97e;border:1px solid var(--gold);border-radius:999px;padding:5px 16px;font-size:16px;font-weight:bold;z-index:65;opacity:0;pointer-events:none;transition:opacity .2s;-webkit-user-select:none;user-select:none}
 #pinchBadge.on{opacity:1}
@@ -96,31 +97,31 @@ input[type=range]{width:calc(100% - 28px);margin:5px 14px;accent-color:var(--acc
 /* 1.24: مربع التصحيح للفقرة المنقورة وحدها في صفحتها، لا لكل فقرات
    الكتاب — كان يظهر على كل الصفحات بعد التقليب (لقطة Hilal) */
 #bookBody.editing .edit-target{outline:1px dashed var(--gold);outline-offset:3px}
-.sheet{position:fixed;inset:auto 0 0 0;background:var(--card);color:var(--ink);border-top:2px solid var(--gold);border-radius:16px 16px 0 0;padding:14px;z-index:80;max-height:78vh;overflow:auto;display:none}
+.sheet{position:fixed;inset:auto 0 0 0;background:var(--card);color:var(--ink);border-top:2px solid var(--gold);border-radius:14px 14px 0 0;padding:12px;z-index:80;max-height:78vh;overflow:auto;display:none}
 .sheet.on{display:block}
-.sheet h3{margin:0 0 10px;color:var(--accent)}
+.sheet h3{margin:0 0 8px;font-size:16px;color:var(--accent)}
 .sheet textarea{width:100%;margin:0}
-.sheet .item{padding:8px 4px;border-bottom:1px solid rgba(201,162,39,.35);cursor:pointer;font-size:15px}
+.sheet .item{padding:7px 4px;border-bottom:1px solid rgba(201,162,39,.35);cursor:pointer;font-size:14px}
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:70;display:none}
 .scrim.on{display:block}
-.toast{position:fixed;bottom:80px;right:14px;left:14px;background:#1c1409;color:#f5d97e;border:1px solid var(--gold);border-radius:12px;padding:10px 14px;text-align:center;font-size:15px;z-index:100;display:none}
+.toast{position:fixed;bottom:68px;right:12px;left:12px;background:#1c1409;color:#f5d97e;border:1px solid var(--gold);border-radius:12px;padding:8px 12px;text-align:center;font-size:14px;z-index:100;display:none}
 
-.pager{display:flex;align-items:center;gap:8px;padding:10px 14px 2px}
-.pager span{flex:1;text-align:center;font-size:15px;color:var(--accent);font-weight:bold}
-#wrPageWrap{margin:8px 14px;border:1.5px solid var(--gold);border-radius:14px;overflow:hidden}
-#wrPage{width:100%;margin:0;border:none;border-radius:0;min-height:260px;line-height:1.95;padding:9px 11px;box-sizing:border-box;outline:none;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;word-wrap:break-word}
+.pager{display:flex;align-items:center;gap:7px;padding:8px 12px 2px}
+.pager span{flex:1;text-align:center;font-size:14px;color:var(--accent);font-weight:bold}
+#wrPageWrap{margin:7px 12px;border:1.5px solid var(--gold);border-radius:14px;overflow:hidden}
+#wrPage{width:100%;margin:0;border:none;border-radius:0;min-height:240px;line-height:1.9;padding:8px 10px;box-sizing:border-box;outline:none;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;word-wrap:break-word}
 #wrPage:empty:before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
 #wrPage figure.wr-fig{margin:12px 0;text-align:center;cursor:pointer}
 #wrPage figure.wr-fig img{max-width:100%;border-radius:10px;border:1px solid var(--gold)}
 #wrPage figure.wr-fig figcaption{font-size:.82em;opacity:.8;line-height:1.6}
 #wrPage figure.wr-fig.selected{outline:2px solid var(--gold);outline-offset:4px;border-radius:12px}
-.colorpick{width:100%;height:40px;border:1.5px solid var(--gold);border-radius:12px;background:var(--card);padding:4px}
+.colorpick{width:100%;height:36px;border:1.5px solid var(--gold);border-radius:12px;background:var(--card);padding:4px}
 
 /* استيراد الكتب وقارئ PDF */
-#importBookBtn{font-size:16px;padding:10px 18px}
+#importBookBtn{font-size:15px;padding:8px 16px}
 .book{position:relative}
-.book .menubtn{position:absolute;top:2px;left:2px;width:30px;height:30px;border-radius:50%;
-  background:rgba(28,20,9,.72);color:#f5d97e;border:1px solid var(--gold);font-size:17px;
+.book .menubtn{position:absolute;top:1px;left:1px;width:26px;height:26px;border-radius:50%;
+  background:rgba(28,20,9,.72);color:#f5d97e;border:1px solid var(--gold);font-size:15px;
   line-height:1;cursor:pointer;z-index:2;padding:0}
 .cpdf{background:linear-gradient(180deg,#4a3721,#2b1f10)}
 /* قارئ PDF كامل الشاشة: الصفحة تملأ العرض والارتفاع، والأشرطة فوقها تنسحب بالنقر */
@@ -178,7 +179,7 @@ input[type=range]{width:calc(100% - 28px);margin:5px 14px;accent-color:var(--acc
 .wr-figbar button{font-family:inherit;font-size:14px;font-weight:bold;color:var(--accent);background:var(--card);border:1.5px solid var(--gold);border-radius:999px;padding:8px 12px;min-height:42px;cursor:pointer}
 .wr-figbar button:active{background:var(--gold);color:#fff}
 #wrPage a.wr-link{color:#0f5e5c;text-decoration:underline;cursor:pointer}
-#wrImages .card{margin:8px 14px}
+#wrImages .card{margin:7px 12px}
 /* 1.28: حقل تعليق الصورة كبير متعدد الأسطر مريح للكتابة والقراءة */
 #wrImages textarea.wr-caption{width:100%;margin:0;min-height:112px;box-sizing:border-box;
   font-family:inherit;font-size:17px;line-height:1.85;padding:12px;resize:vertical}
