@@ -12,6 +12,20 @@
   var DEFAULT_TITLE_STYLE = { color: '#8a5a2b', size: 42 };
   var DEFAULT_AUTHOR_STYLE = { color: '#8a6d4a', size: 23 };
   var DEFAULT_PAGE_TITLE_SIZE = 28; /* حجم عنوان الصفحة الحالي في القارئ */
+  /* عبارة الغلاف فوق اسم الكاتب (1.41): اختيار صريح بين
+     «من تأليف الكاتب» و«من تأليف الشاعر» يُحفظ مع المسودة،
+     والمسودة القديمة بلا اختيار تبقى «من تأليف الكاتب» كما هي */
+  var KICKERS = ['من تأليف الكاتب', 'من تأليف الشاعر'];
+  function ensureKicker(d) {
+    if (KICKERS.indexOf(d.kicker) < 0) d.kicker = KICKERS[0];
+  }
+  function renderKicker() {
+    if (!cur) return;
+    ensureKicker(cur);
+    document.querySelectorAll('input[name="wrKicker"]').forEach(function (r) {
+      r.checked = r.value === cur.kicker;
+    });
+  }
   function ensureTitleStyles(d) {
     if (!d.titleStyle) d.titleStyle = Object.assign({}, DEFAULT_TITLE_STYLE);
     if (!d.authorStyle) d.authorStyle = Object.assign({}, DEFAULT_AUTHOR_STYLE);
@@ -28,6 +42,12 @@
   }
   function queueSave() { clearTimeout(saveTimer); saveTimer = setTimeout(autosave, 500); }
 
+  function pageCountLabel(n) {
+    if (n === 1) return 'صفحة واحدة';
+    if (n === 2) return 'صفحتان';
+    if (n >= 3 && n <= 10) return E.toArabicDigits(n) + ' صفحات';
+    return E.toArabicDigits(n) + ' صفحة';
+  }
   function renderDrafts() {
     var box = $('draftsBox');
     if (!drafts.length) {
@@ -36,7 +56,10 @@
     }
     box.innerHTML = '<h2 class="sec"><span class="orn">✦</span> مسوداتي</h2>' + drafts.map(function (d) {
       return '<div class="card result" data-id="' + d.id + '"><div class="t">' + E.esc(d.title || 'كتاب بلا عنوان') + '</div>' +
-        '<div class="d">' + E.esc(d.author || '') + ' · ' + E.toArabicDigits(d.pages.length) + ' صفحة — انقر للفتح والكتابة</div>' +
+        /* بلا نقطة فاصلة ملاصقة للعدد (1.41): «هلال الدرعي · ٣ صفحة»
+           قُرئت «٣٠ صفحة» في لقطة Hilal، فالعدد وحده بصيغته الصحيحة */
+        '<div class="d">' + (d.author ? E.esc(d.author) + ' — ' : '') +
+        pageCountLabel(d.pages.length) + ' — انقر للفتح والكتابة</div>' +
         '<button type="button" class="btn alt small wr-draft-del" data-deldraft="' + d.id + '">حذف المسودة</button></div>';
     }).join('');
     box.querySelectorAll('.result').forEach(function (el) {
@@ -54,7 +77,7 @@
 
   function newDraft() {
     var d = {
-      id: 'd' + Date.now().toString(36), title: '', author: '',
+      id: 'd' + Date.now().toString(36), title: '', author: '', kicker: KICKERS[0],
       titleStyle: Object.assign({}, DEFAULT_TITLE_STYLE),
       authorStyle: Object.assign({}, DEFAULT_AUTHOR_STYLE),
       style: Object.assign({}, DEFAULT_STYLE),
@@ -74,6 +97,7 @@
     $('wrScope').value = 'page'; /* الافتراضي عند فتح المسودة: الصفحة الحالية فقط */
     $('wrEditor').style.display = 'block';
     $('wrTitle').value = cur.title; $('wrAuthor').value = cur.author;
+    renderKicker();
     renderTitleStyles();
     renderPage();
     $('wrEditor').scrollIntoView();
@@ -110,6 +134,9 @@
   ['wrTitleColor', 'wrTitleSize', 'wrAuthorColor', 'wrAuthorSize'].forEach(function (id) {
     $(id).addEventListener('input', applyTitleStyleChange);
     $(id).addEventListener('change', applyTitleStyleChange);
+  });
+  document.querySelectorAll('input[name="wrKicker"]').forEach(function (r) {
+    r.addEventListener('change', function () { if (cur) autosave(); });
   });
   /* لون عنوان الصفحة وحجمه مستقلان عن متنها، ولكل صفحة اختيارها */
   function renderPageTitleStyle() {
@@ -224,6 +251,8 @@
     if (!cur) return;
     cur.title = $('wrTitle').value.trim();
     cur.author = $('wrAuthor').value.trim();
+    var kp = document.querySelector('input[name="wrKicker"]:checked');
+    if (kp && KICKERS.indexOf(kp.value) >= 0) cur.kicker = kp.value;
     cur.pages[pageIdx].title = $('wrPageTitle').value.trim();
     cur.pages[pageIdx].text = serializeEditor();
   }
@@ -339,7 +368,8 @@
       title: cur.title || 'كتاب بلا عنوان', author: cur.author, images: cur.images || {},
       titleStyle: Object.assign({}, cur.titleStyle),
       authorStyle: Object.assign({}, cur.authorStyle),
-      kicker: 'من تأليف الكاتب', note: '' /* بلا «نسخة منضدة» على الغلاف (1.29) */,
+      kicker: KICKERS.indexOf(cur.kicker) >= 0 ? cur.kicker : KICKERS[0],
+      note: '' /* بلا «نسخة منضدة» على الغلاف (1.29) */,
       chapters: chapters
     };
   }

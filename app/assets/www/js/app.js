@@ -1205,7 +1205,8 @@
   function writerOverride(t) {
     if (!cur || !cur.html) return '';
     var isWriter = cur.html.indexOf('writer-chapter') >= 0 ||
-      cur.html.indexOf('من تأليف الكاتب') >= 0;
+      (cur.html.indexOf('من تأليف الكاتب') >= 0 ||
+      cur.html.indexOf('من تأليف الشاعر') >= 0);
     if (!isWriter) return '';
     var css = '#bookBody p.first::first-letter{font-size:inherit !important;' +
       'color:inherit !important;font-weight:inherit !important}' +
@@ -1391,7 +1392,8 @@
   var paged = null; // {pages:[el], idx, animating, neighbor, zoom, tx, ty}
   function isWriterBook() {
     return !!(cur && cur.html && (cur.html.indexOf('writer-chapter') >= 0 ||
-      cur.html.indexOf('من تأليف الكاتب') >= 0));
+      (cur.html.indexOf('من تأليف الكاتب') >= 0 ||
+      cur.html.indexOf('من تأليف الشاعر') >= 0)));
   }
   function setupPagedReader() {
     paged = null;
