@@ -171,7 +171,10 @@
   /* محرر يعرض الصور في مواضعها: صيغة الحفظ باقية كما هي
      (نص فيه [[صورة:id]])، والعرض يحوّل العلامة صورةً فعليًا
      داخل الصفحة، والحفظ يعيدها علامة في النص المحفوظ */
-  var IMG_W = { small: '45%', medium: '70%', full: '100%' };
+  /* درجات حجم الصورة (1.56): كان أصغرها «صغير» ٤٥٪ فطلب Hilal
+     تصغيرها أكثر، فأُضيفت درجتان أصغر: ٣٠٪ و١٨٪ */
+  var IMG_W = { tiny: '18%', xsmall: '30%', small: '45%', medium: '70%', full: '100%' };
+  var IMG_LABEL = { tiny: 'صغير جدًا', xsmall: 'أصغر', small: 'صغير', medium: 'متوسط', full: 'كامل العرض' };
   function figureHTML(id) {
     var img = (cur.images || {})[id] || {};
     /* شريط أزرار ظاهر دائمًا تحت الصورة نفسها: لا اعتماد على نقر
@@ -435,7 +438,7 @@
     });
     renderImages(id);
   }
-  var SIZE_ORDER = ['small', 'medium', 'full'];
+  var SIZE_ORDER = ['tiny', 'xsmall', 'small', 'medium', 'full'];
   function resizeImage(id, dir) {
     cur.images = cur.images || {};
     var img = cur.images[id]; if (!img) return;
@@ -445,7 +448,7 @@
     var fig = $('wrPage').querySelector('figure[data-img="' + id + '"]');
     if (fig) fig.querySelector('img').style.width = IMG_W[img.size];
     syncFromForm(); cur.updated = Date.now(); persist(); renderDrafts();
-    A.toast('حجم الصورة: ' + (img.size === 'small' ? 'صغير' : img.size === 'medium' ? 'متوسط' : 'كامل العرض'));
+    A.toast('حجم الصورة: ' + (IMG_LABEL[img.size] || 'متوسط'));
   }
   function deleteImage(id) {
     var fig = $('wrPage').querySelector('figure[data-img="' + id + '"]');
@@ -529,9 +532,11 @@
         E.esc(img.caption || '') + '</textarea>' +
         '<label class="f" style="margin-right:0">الحجم</label>' +
         '<select data-size="' + id + '" style="width:100%;margin:0">' +
+        '<option value="tiny"' + (img.size === 'tiny' ? ' selected' : '') + '>صغير جدًا</option>' +
+        '<option value="xsmall"' + (img.size === 'xsmall' ? ' selected' : '') + '>أصغر</option>' +
         '<option value="small"' + (img.size === 'small' ? ' selected' : '') + '>صغير</option>' +
-        '<option value="medium"' + (img.size === 'medium' ? ' selected' : '') + '>متوسط</option>' +
-        '<option value="full"' + (!img.size || img.size === 'full' ? ' selected' : '') + '>كامل العرض</option></select>' +
+        '<option value="medium"' + (!img.size || img.size === 'medium' ? ' selected' : '') + '>متوسط</option>' +
+        '<option value="full"' + (img.size === 'full' ? ' selected' : '') + '>كامل العرض</option></select>' +
         '<div class="row" style="padding:0">' +
         '<button class="btn alt small" data-up="' + id + '">نقل لأعلى</button>' +
         '<button class="btn alt small" data-down="' + id + '">نقل لأسفل</button>' +

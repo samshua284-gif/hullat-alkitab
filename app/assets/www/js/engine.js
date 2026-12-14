@@ -276,7 +276,7 @@
     if (b.type === 'image') {
       var img = (images || {})[b.id];
       if (!img) return '';
-      var w = img.size === 'small' ? '45%' : img.size === 'medium' ? '70%' : '100%';
+      var w = { tiny: '18%', xsmall: '30%', small: '45%', medium: '70%', full: '100%' }[img.size] || '70%';
       return '<figure style="text-align:center;margin:1rem 0"><img src="' + img.data + '" ' +
         'style="width:' + w + ';max-width:100%;border-radius:10px;border:1px solid #c9a227" alt=""/>' +
         (img.caption ? '<figcaption style="font-size:.9em;color:inherit;margin-top:.4rem;white-space:pre-line">' + esc(img.caption) + '</figcaption>' : '') +
@@ -447,7 +447,13 @@
     }
     /* الصور وتعليقاتها: الصورة مقيدة الارتفاع ٣٨مم (١٤٤px) */
     rest = rest.replace(/<figure[^>]*>([\s\S]*?)<\/figure>/g, function (all, fig) {
-      if (/<img/.test(fig)) h += 144 + 13;
+      if (/<img/.test(fig)) {
+        /* ارتفاع الصورة مقيد ٣٨مم، والأصغر من ٤٥٪ (1.56) أقصر
+           بنسبة عرضها تقديرًا متحفظًا لصورة طولية */
+        var wm = fig.match(/width:\s*([\d.]+)%/);
+        var pct = wm ? parseFloat(wm[1]) / 100 : 0.7;
+        h += Math.min(144, W * pct * 1.5) + 13;
+      }
       var cap = fig.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
       if (cap) h += textLines(stripTags(cap[1]), fontPx * 0.9) *
         fontPx * 0.9 * 1.72 + 7;
