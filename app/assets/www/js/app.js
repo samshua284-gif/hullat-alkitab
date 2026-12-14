@@ -170,9 +170,14 @@
   }
   function renderLibrary(filter) {
     var grid = $('libGrid'); grid.innerHTML = '';
-    allBooks().filter(function (b) {
-      return !filter || (b.title + ' ' + b.author).indexOf(filter) >= 0;
-    }).forEach(function (b) {
+    /* احسب قائمة الكتب مرة واحدة فقط؛ البحث المتكرر لا يعيد بناء
+       فهرس المكتبة مرتين لكل ضغطة مفتاح. */
+    var books = allBooks();
+    var q = (filter || '').trim();
+    var visible = books.filter(function (b) {
+      return !q || (b.title + ' ' + b.author).indexOf(q) >= 0;
+    });
+    visible.forEach(function (b) {
       var d = document.createElement('div'); d.className = 'book';
       d.innerHTML = '<div class="bookcover ' + b.cls + '">' + b.cover + '</div>' +
         '<div class="bt">' + E.esc(b.title) + '</div><div class="ba">' + E.esc(b.author) + '</div>' +
@@ -185,15 +190,15 @@
       grid.appendChild(d);
     });
     if (!grid.children.length) grid.innerHTML = '<p class="note">لا كتاب يطابق البحث.</p>';
-    renderContinue();
+    renderContinue(books);
   }
-  function renderContinue() {
+  function renderContinue(books) {
     var box = $('continueBox');
     var last = null;
     Object.keys(progress).forEach(function (id) {
       if (!last || progress[id].ts > progress[last].ts) last = id;
     });
-    var book = last && allBooks().filter(function (b) { return b.id === last; })[0];
+    var book = last && (books || allBooks()).filter(function (b) { return b.id === last; })[0];
     if (!book || !progress[last] || progress[last].ratio < 0.01) { box.innerHTML = ''; return; }
     var pct = Math.round(progress[last].ratio * 100);
     box.innerHTML = '<h2 class="sec"><span class="orn">✦</span> أكمل قراءتك</h2>' +
@@ -204,7 +209,17 @@
       '<button class="btn" id="continueBtn">أكمل القراءة</button></div>';
     $('continueBtn').onclick = function () { openBook(book.id); };
   }
-  $('libSearch').addEventListener('input', function () { renderLibrary(this.value.trim()); });
+  var librarySearchTimer = null;
+  $('libSearch').addEventListener('input', function () {
+    var input = this, value = input.value.trim();
+    clearTimeout(librarySearchTimer);
+    /* إظهار المكتبة كاملة فور مسح البحث؛ وإلا نؤخر إعادة الرسم
+       140ms لتجميع ضغطات الكتابة السريعة على الهواتف. */
+    if (!value) { renderLibrary(''); return; }
+    librarySearchTimer = setTimeout(function () {
+      if (input.isConnected) renderLibrary(value);
+    }, 140);
+  });
 
   function bookMenu(b) {
     var items = '<h3>' + E.esc(b.title) + '</h3>' +
