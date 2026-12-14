@@ -31,9 +31,13 @@
           var bv = blobGet('drafts');
           if (bv) return JSON.parse(bv);
           var old = Android.storeGet('hullat.drafts');
-          if (old) { /* ترحيل مسودات ما قبل 1.59 لملفها */
-            if (blobPut('drafts', old) && Android.storeRemove)
-              Android.storeRemove('hullat.drafts');
+          if (old) { /* ترحيل المسودات لملفها مؤجل لنبضة خلفية (1.60):
+                        كتابة ملفها بصورها لا تجمّد فتح «اكتب كتابك» */
+            setTimeout(function () {
+              if (store._draftsSaved) return;
+              if (blobPut('drafts', old) && Android.storeRemove)
+                Android.storeRemove('hullat.drafts');
+            }, 250);
             return JSON.parse(old);
           }
           return d;
@@ -50,6 +54,7 @@
       try {
         var s = JSON.stringify(v);
         if (k === 'drafts' && blobOK()) {
+          store._draftsSaved = true;
           if (blobPut('drafts', s)) return;
         }
         if (window.Android && Android.storeSet) { Android.storeSet('hullat.' + k, s); return; }
@@ -84,41 +89,86 @@
   function overrideBlob(id) { return 'ov-' + id; }
   function persistBooks() {
     store.set('books', userBooks.map(function (b) {
-      if (!blobOK() || !b.html) return b;
+      /* لا يُسقط HTML من السجل إلا إن كُتب ملفه فعلًا (_blobbed)؛
+         إسقاطه قبلها أو عند فشل كتابته فقدٌ للكتاب (1.60) */
+      if (!blobOK() || !b.html || !b._blobbed) {
+        if (!b._blobbed) return b;
+        var keep = {};
+        Object.keys(b).forEach(function (k) {
+          if (k !== '_blobbed') keep[k] = b[k];
+        });
+        return keep;
+      }
       var copy = {};
-      Object.keys(b).forEach(function (k) { if (k !== 'html') copy[k] = b[k]; });
+      Object.keys(b).forEach(function (k) {
+        if (k !== 'html' && k !== '_blobbed') copy[k] = b[k];
+      });
       return copy;
     }));
   }
   function persistOverrides() {
     if (!blobOK()) { store.set('overrides', overrides); return; }
     var idx = {};
-    Object.keys(overrides).forEach(function (id) { idx[id] = true; });
+    Object.keys(overrides).forEach(function (id) {
+      /* تصحيح لم يُرحَّل بعد يبقى نصه في السجل، لا علَمًا وحده */
+      idx[id] = typeof overrides[id] === 'string' ? overrides[id] : true;
+    });
     store.set('overrides', idx);
   }
   function setBookHtml(entry, html) {
-    if (blobOK() && blobPut(bookBlob(entry.id), html)) delete entry.html;
-    else entry.html = html;
+    if (blobOK() && blobPut(bookBlob(entry.id), html)) {
+      delete entry.html; entry._blobbed = true;
+    } else { entry.html = html; delete entry._blobbed; }
   }
   function clearOverride(id) {
     delete overrides[id]; blobDelete(overrideBlob(id)); persistOverrides();
   }
-  (function migrateBookBlobs() {
+  /* 1.60: الترحيل لا يجمّد البدء أبدًا. في 1.59 كان متزامنًا كله
+     قبل أول رسم: كتابة ملف كل كتاب وتصحيح ومسودة دفعة واحدة ثم
+     كتابة سجل التفضيلات الضخم، فتجمّد التطبيق تمامًا على هاتف
+     Hilal الضعيف بمكتبته الكبيرة. الآن: التطبيق يفتح ويرسم مكتبته
+     أولًا، والترحيل دفعات صغيرة بخلفية الواجهة (كتاب واحد في كل
+     نبضة) تتنازل للمس والرسم بينها. الكتاب قبل ترحيله يُفتح من
+     نصه في الذاكرة كما هو، وإن أُغلق التطبيق أو فشلت كتابة ملف
+     بقي النص في مكانه القديم سالمًا ويُستأنف الترحيل في البدء
+     التالي — لا خطوة متزامنة ثقيلة عند البدء. */
+  var migrationQueue = [], migrationChanged = false, migrationTimer = null;
+  function queueMigration() {
     if (!blobOK()) return;
-    var changed = false;
     userBooks.forEach(function (b) {
-      if (b.html && blobPut(bookBlob(b.id), b.html)) {
-        delete b.html; changed = true;
-      }
+      if (b.html) migrationQueue.push({ book: b });
     });
     Object.keys(overrides).forEach(function (id) {
-      if (typeof overrides[id] === 'string' &&
-          blobPut(overrideBlob(id), overrides[id])) {
-        overrides[id] = true; changed = true;
-      }
+      if (typeof overrides[id] === 'string')
+        migrationQueue.push({ override: id });
     });
-    if (changed) { persistBooks(); persistOverrides(); }
-  })();
+    if (migrationQueue.length)
+      migrationTimer = setTimeout(migrationStep, 250);
+  }
+  function migrationStep() {
+    migrationTimer = null;
+    var job = migrationQueue.shift();
+    if (!job) {
+      if (migrationChanged) {
+        migrationChanged = false;
+        persistBooks(); persistOverrides();
+      }
+      return;
+    }
+    try {
+      if (job.book) {
+        if (job.book.html && blobPut(bookBlob(job.book.id), job.book.html)) {
+          delete job.book.html; job.book._blobbed = true;
+          migrationChanged = true;
+        }
+      } else if (typeof overrides[job.override] === 'string' &&
+          blobPut(overrideBlob(job.override), overrides[job.override])) {
+        overrides[job.override] = true; migrationChanged = true;
+      }
+    } catch (e) { /* فشل ملف واحد لا يوقف الترحيل ولا يمسّ الكتاب */ }
+    migrationTimer = setTimeout(migrationStep, 16);
+  }
+  queueMigration();
 
   var BUNDLED = [
     { id: 'maqamat', title: 'مقامات بديع الزمان الهمذاني', author: 'أبو الفضل الهمذاني', meta: '51 مقامة · 170 صفحة', asset: 'books/maqamat.html', cls: 'c1', cover: 'مقامات<br>الهمذاني' },
@@ -200,6 +250,7 @@
     window.scrollTo(0, 0);
     if (view === 'settings' && typeof refreshSaveFolder === 'function')
       refreshSaveFolder();
+    if (view === 'write' && window.HullatWriterInit) HullatWriterInit();
     syncSystemBars();
   }
   document.querySelectorAll('#mainNav button').forEach(function (b) {
@@ -3518,6 +3569,7 @@
     parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates,
     updateMkCount: updateMkCount, setMkText: setMkText,
     layoutPdfImg: layoutPdfImg, getPdfCur: function () { return pdfCur; },
+    migrationPending: function () { return migrationQueue.length; },
     getPaged: function () { return paged; }, gotoPaged: gotoPaged,
     fitPagedPages: fitPagedPages, resetPagedZoom: resetPagedZoom
   };

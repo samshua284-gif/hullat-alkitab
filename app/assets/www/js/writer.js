@@ -3,7 +3,14 @@
   'use strict';
   var E = window.HullatEngine, A = window.HullatApp;
   var $ = function (id) { return document.getElementById(id); };
-  var drafts = A.store.get('drafts', []); // [{id,title,author,style,pages:[{title,text,style}],updated}]
+  /* 1.60: المسودات بصورها لا تُقرأ ولا تُرحَّل عند بدء التطبيق
+     (كانت جزءًا من تجمّد البدء بمكتبة كبيرة)؛ تُحمَّل عند أول
+     فتح «اكتب كتابك» وحده. */
+  var drafts = null; // [{id,title,author,style,pages:[{title,text,style}],updated}]
+  function ensureDrafts() {
+    if (!drafts) drafts = A.store.get('drafts', []);
+    return drafts;
+  }
   var cur = null, pageIdx = 0, saveTimer = null;
   var DEFAULT_STYLE = { font: "'Noto Naskh Arabic',serif", size: 20, color: '#3d2a17', bg: '#fbf3df' };
   /* لون وحجم مستقلان لعنوان الكتاب واسم الكاتب (1.17)، وافتراضيهما
@@ -31,7 +38,7 @@
     if (!d.authorStyle) d.authorStyle = Object.assign({}, DEFAULT_AUTHOR_STYLE);
   }
 
-  function persist() { A.store.set('drafts', drafts); }
+  function persist() { if (drafts) A.store.set('drafts', drafts); }
   function autosave() {
     if (!cur) return;
     syncFromForm();
@@ -49,6 +56,7 @@
     return E.toArabicDigits(n) + ' صفحة';
   }
   function renderDrafts() {
+    ensureDrafts();
     var box = $('draftsBox');
     if (!drafts.length) {
       box.innerHTML = '<p class="note" style="margin-top:16px">لا مسودات بعد. ابدأ كتابك الأول، وسيُحفظ تلقائيًا صفحةً صفحة.</p>';
@@ -76,6 +84,7 @@
   }
 
   function newDraft() {
+    ensureDrafts();
     var d = {
       id: 'd' + Date.now().toString(36), title: '', author: '', kicker: KICKERS[0],
       titleStyle: Object.assign({}, DEFAULT_TITLE_STYLE),
@@ -695,7 +704,8 @@
     if (document.hidden && cur) autosave();
   });
 
-  renderDrafts();
-  window.HullatWriter = { drafts: function () { return drafts; }, draftToBook: draftToBook,
+  /* لا تحميل مسودات عند البدء (1.60): أول دخول «اكتب كتابك» يحمّلها */
+  window.HullatWriterInit = function () { renderDrafts(); };
+  window.HullatWriter = { drafts: function () { return ensureDrafts(); }, draftToBook: draftToBook,
     pageText: serializeEditor };
 })();

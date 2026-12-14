@@ -73,6 +73,12 @@ function boot(mem, blobs) {
   ok(legacySize > 500000, 'سجل الكتب القديم ضخم كما مكتبته: ' + legacySize);
 
   const w = boot(mem, blobs), d = w.document;
+  /* 1.60: الترحيل دفعات خلفية بعد فتح التطبيق، والمسودات عند فتح
+     «اكتب كتابك» — ننتظر اكتمالهما قبل فحص الملفات */
+  w.HullatApp.show('write');
+  for (let i = 0; i < 100 && (w.HullatApp.migrationPending() > 0 ||
+       !blobs.drafts); i++) await sleep(50);
+  await sleep(100);
   ok(mem['hullat.books'].length < 2000 &&
      !mem['hullat.books'].includes('<section'),
      'بعد الترحيل فهرس الكتب صغير بلا HTML: ' + mem['hullat.books'].length);
