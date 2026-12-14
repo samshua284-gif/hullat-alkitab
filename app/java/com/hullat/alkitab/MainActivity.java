@@ -860,10 +860,31 @@ public class MainActivity extends Activity {
            1.11: نصف صفحة 31 من «رسالة من غريق» مفقود). مجلد جديد بإصدار
            الإعدادات الحالية (معالجة 1.5 + عتبة 10 + ترتيب كتل) يعيد قراءة
            الصفحات مرة واحدة بالإعدادات المقاسة ولا يمسّ القديم. */
-        File dir = new File(new File(getFilesDir(), "ocr-v8"),
+        File dir = new File(new File(getFilesDir(), "ocr-v9"),
             id.replaceAll("[^A-Za-z0-9_-]", "_"));
         if (!dir.exists()) dir.mkdirs();
         return dir;
+    }
+
+    /* لا نعتمد ملف OCR مخزّنًا إلا إذا احتوى نصًا عربيًا فعليًا.
+       كانت ملفات JSON الفارغة تُحسب صفحات منجزة وتُتخطّى عند الاستئناف،
+       فتظل الصفحة «مقروءة» في الظاهر رغم أنها لم تُستخرج. */
+    private boolean hasUsableOcrCache(File file) {
+        if (file == null || !file.isFile() || file.length() == 0) return false;
+        try (InputStream in = new FileInputStream(file)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            String saved = out.toString("UTF-8").trim();
+            if (saved.isEmpty()) return false;
+            try {
+                JSONObject obj = new JSONObject(saved);
+                saved = obj.optString("text", "");
+            } catch (Exception ignored) {}
+            return hasArabicLetter(saved);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private int ocrDoneCount(String id) {
@@ -899,7 +920,9 @@ public class MainActivity extends Activity {
                 TessBaseAPI api = null;
                 for (int i = 0; i < pages; i++) {
                     File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
-                    if (pageFile.exists()) continue; // مقروءة سلفًا: استئناف
+                    if (hasUsableOcrCache(pageFile)) continue; // لا نتجاوز إلا صفحة فيها نص عربي صالح
+                    if (pageFile.exists() && !pageFile.delete())
+                        throw new Exception("تعذّر إعادة قراءة صفحة OCR غير الصالحة");
                     if (ocrCancelled) {
                         if (api != null) api.end();
                         callback(cb, false, "أُلغي التحويل؛ ما قُرئ محفوظ، واضغط «تحويله كتابًا منضّدًا» للاستئناف من حيث توقف");
@@ -1070,7 +1093,7 @@ public class MainActivity extends Activity {
                     File dir = ocrDir(id);
                     if (!dir.exists()) dir.mkdirs();
                     File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", idx));
-                    if (pageFile.exists()) {
+                    if (hasUsableOcrCache(pageFile)) {
                         String cached;
                         try (InputStream in = new FileInputStream(pageFile)) {
                             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -1079,6 +1102,8 @@ public class MainActivity extends Activity {
                             cached = out.toString("UTF-8").trim();
                         }
                         if (!cached.isEmpty()) { callback(cb, true, cached); return; }
+                    } else if (pageFile.exists()) {
+                        pageFile.delete();
                     }
                     TessBaseAPI api = initTess();
                     if (api == null) { callback(cb, false, "تعذّر تشغيل محرك القراءة"); return; }
