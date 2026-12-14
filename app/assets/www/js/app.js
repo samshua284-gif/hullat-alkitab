@@ -1171,7 +1171,7 @@
           /* التكبير نحو موضع النقر: إزاحة تجعل المنقور قرب وسط الشاشة */
           pdfCur.tx = -2 * (t.clientX - pdfCur.stageW / 2);
           pdfCur.ty = -2 * (t.clientY - pdfCur.stageH / 2);
-          clampPdfPan(); applyPdfTransform();
+          clampPdfPan(); applyPdfTransform(true);
         }
       } else {
         pdfLastTap = { t: now, x: t.clientX, y: t.clientY };
@@ -1873,9 +1873,16 @@
   /* شارة «الحجم الطبيعي · النسبة٪»: تظهر عند تغيّر الحجم تكبيرًا أو
      تصغيرًا ثم تختفي وحدها بعد ٢٫٥ ثانية إن لم تُنقر فلا تحجب الصفحة،
      وتعود عند تغيير الحجم من جديد؛ السحب وحده لا يعيدها، ونقرتها
-     قبل اختفائها تعيد الحجم الطبيعي كما كان */
+     قبل اختفائها تعيد الحجم الطبيعي كما كان.
+     1.75 بملاحظة Hilal: كانت تظهر مع كل تمرير/تقليب وهي مكبّرة
+     (لقطته ١٢٨٪)؛ إكمال التقليب يعيد تطبيق التكبير نفسه على
+     الصفحة الجديدة بعد تصفير وسيط فبدا حجمًا جديدًا يُعلَن. الآن
+     الإعلان عند تغيير الحجم بفعل القارئ وحده (announce من القرصة
+     والنقرة المزدوجة)، وإعادة تطبيق الحجم نفسه عند التقليب
+     والسحب والملاءمة مزامنة صامتة لا تُظهر الشارة ولا تجدّد
+     مؤقّتها أبدًا، في القارئين معًا */
   var zoomChipState = {};
-  function showZoomChip(id, scale) {
+  function showZoomChip(id, scale, announce) {
     var chip = $(id);
     if (!chip) return;
     var st = zoomChipState[id] || (zoomChipState[id] = { scale: null, timer: null });
@@ -1886,20 +1893,20 @@
     }
     chip.textContent = 'الحجم الطبيعي · ' +
       E.toArabicDigits(Math.round(scale * 100)) + '٪';
-    if (st.scale !== scale) {
-      st.scale = scale;
+    if (announce && st.scale !== scale) {
       chip.style.display = 'block';
       clearTimeout(st.timer);
       st.timer = setTimeout(function () {
         chip.style.display = 'none'; st.timer = null;
       }, 2500);
     }
+    st.scale = scale;
   }
   /* قرصة تكبير صفحة PDF وسحبها وهي مكبّرة */
-  function applyPdfTransform() {
+  function applyPdfTransform(announce) {
     if (!pdfCur) return;
     $('pdfImg').style.transform = 'translate(' + pdfCur.tx + 'px,' + pdfCur.ty + 'px) scale(' + pdfCur.scale + ')';
-    showZoomChip('pdfZoomReset', pdfCur.scale);
+    showZoomChip('pdfZoomReset', pdfCur.scale, announce);
   }
   $('pdfZoomReset').onclick = resetPdfZoom;
   var pdfTouch = null;
@@ -1940,7 +1947,7 @@
         pdfCur.ty = my - oy - r * (pdfTouch.my - oy - pdfTouch.ty);
       }
       clampPdfPan();
-      applyPdfTransform();
+      applyPdfTransform(true);
     } else if (pdfTouch.mode === 'pan' && ev.touches.length === 1) {
       if (ev.cancelable) ev.preventDefault();
       pdfTouch.dx = ev.touches[0].clientX - pdfTouch.x;
@@ -2187,7 +2194,7 @@
     if (m) return parseFloat(m[1]) * (m[2] === 'rem' ? 16 : 1);
     return settings.font;
   }
-  function applyPageFontZoom(factor) {
+  function applyPageFontZoom(factor, announce) {
     if (typeof paged === 'undefined' || !paged) return 1;
     factor = Math.min(3, Math.max(1, factor || 1));
     paged.fontZoom = Math.round(factor * 1000) / 1000;
@@ -2219,7 +2226,7 @@
       if (fit) { fit.style.transform = ''; fit.classList.add('fontzoom'); }
       $('bookBody').classList.add('fontzoom');
     }
-    showZoomChip('pagedZoomReset', paged.fontZoom);
+    showZoomChip('pagedZoomReset', paged.fontZoom, announce);
     return paged.fontZoom;
   }
   function clearPageFontZoom() {
@@ -2311,13 +2318,13 @@
         paged.tx = mx - fitW / 2 - r * (pinch.mx - fitW / 2 - pinch.tx);
         paged.ty = my - r * (pinch.my - pinch.ty);
         clampPagedPan();
-        applyPagedZoom();
+        applyPagedZoom(true);
         showPagedZoomBadge();
       } else if (pinch.inpage) {
         /* 1.71: كلمات أكبر داخل الصفحة نفسها مالئة عرضها، وما
            فاض طولًا يُمرَّر عموديًا داخلها؛ لا تصفيح ولا صفحة
            أخرى ولا كلمة تختفي */
-        var fz = applyPageFontZoom(pinch.fontZoom * d / pinch.dist);
+        var fz = applyPageFontZoom(pinch.fontZoom * d / pinch.dist, true);
         showPinchBadge(Math.round(fz * 100));
       } else {
         applyFontSize(pinch.font * d / pinch.dist, false, true);
@@ -2908,7 +2915,7 @@
     var overY = Math.max(0, ch * paged.zoom - H);
     paged.ty = Math.min(0, Math.max(-overY, paged.ty));
   }
-  function applyPagedZoom() {
+  function applyPagedZoom(announce) {
     if (!paged) { showZoomChip('pagedZoomReset', 1); return; }
     /* 1.54: لا لمس لصفحات الكتاب كلها عند كل تقليب — الحالية
        وحدها، وسابقتها المكبّرة إن تغيّرت */
@@ -2926,7 +2933,7 @@
         : '';
     /* زر الحجم الطبيعي يخدم تكبير الكلمات داخل الصفحة أيضًا */
     showZoomChip('pagedZoomReset',
-      (paged.fontZoom || 1) > 1 ? paged.fontZoom : paged.zoom);
+      (paged.fontZoom || 1) > 1 ? paged.fontZoom : paged.zoom, announce);
   }
   function resetPagedZoom() {
     if (!paged) return;
