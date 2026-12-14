@@ -47,16 +47,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/deps" "$GITHUB_WORKSPACE/app/res"/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi} "$GITHUB_WORKSPACE/app/assets/www/fonts"
+          mkdir -p "$GITHUB_WORKSPACE/deps" "$GITHUB_WORKSPACE/app/res/mipmap-anydpi-v26" "$GITHUB_WORKSPACE/app/assets/www/fonts"
           curl -fL --retry 3 "https://repo.maven.apache.org/maven2/com/rmtheis/tess-two/9.1.0/tess-two-9.1.0.aar" -o "$GITHUB_WORKSPACE/deps/tess.aar"
           curl -fL --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata/3.04.00/ara.traineddata" -o "$GITHUB_WORKSPACE/deps/ara.traineddata"
           curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf" -o "$GITHUB_WORKSPACE/app/assets/www/fonts/NotoNaskhArabic-Regular.ttf"
           cp "$GITHUB_WORKSPACE/app/assets/www/fonts/NotoNaskhArabic-Regular.ttf" "$GITHUB_WORKSPACE/app/assets/www/fonts/NotoNaskhArabic-Bold.ttf"
-          ICON_B64="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p5sAAAAASUVORK5CYII="
-          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            printf '%s' "$ICON_B64" | base64 -d > "$GITHUB_WORKSPACE/app/res/mipmap-$density/ic_launcher.png"
-            cp "$GITHUB_WORKSPACE/app/res/mipmap-$density/ic_launcher.png" "$GITHUB_WORKSPACE/app/res/mipmap-$density/ic_launcher_round.png"
-          done
+          cat > "$GITHUB_WORKSPACE/app/res/mipmap-anydpi-v26/ic_launcher.xml" <<'XML'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+            <path android:fillColor="#1C231F" android:pathData="M0,0h48v48h-48z"/>
+            <path android:fillColor="#BF974A" android:pathData="M8,5h32v38h-32z"/>
+            <path android:fillColor="#F7EBCC" android:pathData="M14,10h20v28h-20z"/>
+            <path android:fillColor="#5B4325" android:pathData="M17,16h14v2h-14zM17,22h14v2h-14zM17,28h11v2h-11z"/>
+          </vector>
+          XML
+          cp "$GITHUB_WORKSPACE/app/res/mipmap-anydpi-v26/ic_launcher.xml" "$GITHUB_WORKSPACE/app/res/mipmap-anydpi-v26/ic_launcher_round.xml"
       - name: Syntax checks
         run: |
           set -euo pipefail
