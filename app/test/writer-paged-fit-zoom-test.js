@@ -134,9 +134,10 @@ const dim = (el, prop, v) =>
   await pinch(w, body, 100, 900);
   ok(paged().zoom === 4, 'قرصة أوسع لا تتجاوز ٤×');
 
-  // سحب وهي مكبّرة يحرّكها ولا يقلّب
+  // سحب وهي مكبّرة يحرّكها ولا يقلّب (1.68: من موضع تثبيت القرصة)
+  const tx0 = paged().tx, ty0 = paged().ty;
   await swipe(w, body, -100, -60);
-  ok(paged().idx === 3 && paged().tx === -100 && paged().ty === -60,
+  ok(paged().idx === 3 && paged().tx === tx0 - 100 && paged().ty === ty0 - 60,
      'سحب وهي مكبّرة حرّك الصفحة وبقي عليها: ' + paged().tx + ',' + paged().ty);
   // عند طرفها تمريرة أبعد تقلّب
   await swipe(w, body, -900, 0);

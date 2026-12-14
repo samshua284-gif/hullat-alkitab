@@ -99,7 +99,7 @@ const pinch = (w, stage, from, to) => {
   ok(d.getElementById('pdfZoomReset').style.display === 'block',
      'زر الحجم الطبيعي ظهر وهي مكبّرة');
   drag(w, stage, -120, -60);
-  ok(cur().tx === -120 && cur().ty === -60 && badge().includes('١'),
+  ok(Math.abs(cur().tx + 120) < 1 && Math.abs(cur().ty + 60) < 1 && badge().includes('١'),
      'سحب وهي مكبّرة حرّك الصفحة في الاتجاهين دون تقليب');
   drag(w, stage, 300, 0);
   ok(cur().tx <= (390 * 2 - 390) / 2 && badge().includes('١'),

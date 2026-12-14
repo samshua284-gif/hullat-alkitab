@@ -554,6 +554,7 @@
      مسبقًا قبل التقليب فتنزلقان مع الإصبع بلا فراغ أو وميض،
      والتقليب نفسه transform فقط بلا إعادة رسم ثقيلة على هاتف ضعيف */
   var pdfCache = {}, pdfCacheId = null, pdfAnimating = false, pdfNeighbor = null;
+  var pdfSettleSeq = 0; /* 1.68 */
   function pdfPageWidth() {
     return Math.round(Math.min(2200, Math.max(720,
       (window.innerWidth || 400) * 2, (window.innerHeight || 700) * 1.4)));
@@ -668,9 +669,10 @@
     img.style.transform = 'translate(' + (commit ? dir * W : 0) + 'px,' +
       (pdfCur.ty || 0) + 'px) scale(' + pdfCur.scale + ')';
     n.style.transform = 'translate(' + (commit ? 0 : -dir * W) + 'px,0)';
+    var seq = ++pdfSettleSeq;
     var done = false;
     var finish = function () {
-      if (done) return; done = true;
+      if (done || seq !== pdfSettleSeq) return; done = true;
       pdfAnimating = false;
       img.style.transition = 'none'; n.style.transition = 'none';
       if (commit && pdfNeighbor && pdfNeighbor.data) {
@@ -1167,8 +1169,8 @@
         else {
           pdfCur.scale = 2;
           /* التكبير نحو موضع النقر: إزاحة تجعل المنقور قرب وسط الشاشة */
-          pdfCur.tx = (pdfCur.stageW / 2 - t.clientX);
-          pdfCur.ty = (pdfCur.stageH / 2 - t.clientY);
+          pdfCur.tx = -2 * (t.clientX - pdfCur.stageW / 2);
+          pdfCur.ty = -2 * (t.clientY - pdfCur.stageH / 2);
           clampPdfPan(); applyPdfTransform();
         }
       } else {
@@ -1904,9 +1906,17 @@
   $('pdfStage').addEventListener('touchstart', function (ev) {
     if (!pdfCur) return;
     if (ev.touches.length === 2) {
-      if (pdfSwipe && pdfSwipe.dragging) settlePdfDrag(pdfSwipe.dir || 1, false);
+      /* 1.68: القرصة تلغي سحبة التقليب وإكماله فورًا وتبقى
+         الصفحة نفسها تحت الإصبعين، لا تقلّب تحت قرصته */
+      pdfSettleSeq++; pdfAnimating = false;
       pdfSwipe = null;
-      pdfTouch = { mode: 'pinch', dist: touchDist(ev.touches), scale: pdfCur.scale };
+      hidePdfNeighbor();
+      $('pdfImg').style.transition = 'none';
+      applyPdfTransform();
+      var mid0 = touchMid(ev.touches), rect0 = $('pdfStage').getBoundingClientRect();
+      pdfTouch = { mode: 'pinch', dist: touchDist(ev.touches), scale: pdfCur.scale,
+        tx: pdfCur.tx, ty: pdfCur.ty,
+        mx: mid0.x - (rect0 ? rect0.left : 0), my: mid0.y - (rect0 ? rect0.top : 0) };
       if (ev.cancelable) ev.preventDefault();
     } else if (ev.touches.length === 1 && pdfCur.scale > 1) {
       pdfTouch = { mode: 'pan', x: ev.touches[0].clientX, y: ev.touches[0].clientY,
@@ -1918,8 +1928,17 @@
     if (pdfTouch.mode === 'pinch' && ev.touches.length === 2) {
       if (ev.cancelable) ev.preventDefault();
       var d = touchDist(ev.touches);
-      if (pdfTouch.dist > 0 && d > 0)
+      if (pdfTouch.dist > 0 && d > 0) {
         pdfCur.scale = Math.min(4, Math.max(0.7, pdfTouch.scale * d / pdfTouch.dist));
+        /* 1.68: التكبير حول منتصف الإصبعين فالكلمة بينهما تبقى */
+        var mid = touchMid(ev.touches), rect = $('pdfStage').getBoundingClientRect();
+        var mx = mid.x - (rect ? rect.left : 0), my = mid.y - (rect ? rect.top : 0);
+        var ox = (pdfCur.panX || 0) + (pdfCur.imgW || pdfCur.stageW) / 2;
+        var oy = (pdfCur.panY || 0) + (pdfCur.imgH || pdfCur.stageH) / 2;
+        var r = pdfCur.scale / pdfTouch.scale;
+        pdfCur.tx = mx - ox - r * (pdfTouch.mx - ox - pdfTouch.tx);
+        pdfCur.ty = my - oy - r * (pdfTouch.my - oy - pdfTouch.ty);
+      }
       clampPdfPan();
       applyPdfTransform();
     } else if (pdfTouch.mode === 'pan' && ev.touches.length === 1) {
@@ -1948,7 +1967,11 @@
   function endPdfTouch(ev) {
     if (pdfTouch && pdfTouch.mode === 'pinch' && (!ev.touches || ev.touches.length < 2)) {
       if (pdfCur && pdfCur.scale > 0.95 && pdfCur.scale < 1.05) resetPdfZoom();
-      pdfTouch = null;
+      /* 1.68: الإصبع الباقي يكمل سحبًا من موضعه */
+      pdfTouch = (pdfCur && pdfCur.scale > 1 && ev.touches && ev.touches.length === 1)
+        ? { mode: 'pan', x: ev.touches[0].clientX, y: ev.touches[0].clientY,
+            tx: pdfCur.tx, ty: pdfCur.ty, dx: 0, dy: 0, overX: 0 }
+        : null;
     } else if (!ev.touches || ev.touches.length === 0) {
       /* مكبّرة وبلغت طرفها ومرّر أبعد أفقيًا: يمينًا التالية ويسارًا السابقة */
       var pan = pdfTouch && pdfTouch.mode === 'pan' ? pdfTouch : null;
@@ -2152,17 +2175,32 @@
     var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
     return Math.sqrt(dx * dx + dy * dy);
   }
+  function touchMid(t) {
+    return { x: (t[0].clientX + t[1].clientX) / 2,
+             y: (t[0].clientY + t[1].clientY) / 2 };
+  }
   var touchStart = null;
   $('bookBody').addEventListener('touchstart', function (ev) {
     if (currentView !== 'reader') return;
     if (ev.touches && ev.touches.length === 2) {
       /* 1.20: في وضع الصفحات القرصة تكبّر الصفحة نفسها وتصغّرها،
          لا حجم خط القارئ الذي لا يمسّ أنماط صفحة الكاتب الثابتة */
-      if (typeof paged !== 'undefined' && paged && paged.writer) {
-        if (pagedSwipe && pagedSwipe.dragging && !pagedSwipe.pan)
-          settlePaged(pagedSwipe.dir || 1, false);
+      /* 1.68: القرصة تلغي أي سحبة تقليب أو إكماله في كل كتاب،
+         فلا تقلّب الصفحة عند رفع إصبع من قرصته */
+      if (typeof paged !== 'undefined' && paged) {
+        pagedSettleSeq++; paged.animating = false;
         pagedSwipe = null;
-        pinch = { dist: touchDist(ev.touches), pagedZoom: paged.zoom };
+        layoutPaged();
+      }
+      if (typeof paged !== 'undefined' && paged && paged.writer) {
+        var mid0 = touchMid(ev.touches);
+        var page0 = paged.pages[paged.idx];
+        var fit0 = page0 && page0.querySelector('.wpage-fit');
+        var pr0 = page0 && page0.getBoundingClientRect();
+        pinch = { dist: touchDist(ev.touches), pagedZoom: paged.zoom,
+          tx: paged.tx, ty: paged.ty,
+          mx: mid0.x - (pr0 ? pr0.left : 0) - (fit0 ? fit0.offsetLeft || 0 : 0),
+          my: mid0.y - (pr0 ? pr0.top : 0) - (fit0 ? fit0.offsetTop || 0 : 0) };
         touchStart = null;
         if (ev.cancelable) ev.preventDefault();
         showPagedZoomBadge();
@@ -2183,6 +2221,18 @@
     if (pinch.dist > 0 && d > 0) {
       if (pinch.pagedZoom != null && typeof paged !== 'undefined' && paged) {
         paged.zoom = Math.min(4, Math.max(0.7, pinch.pagedZoom * d / pinch.dist));
+        /* 1.68: التكبير حول منتصف الإصبعين، أصل التحويل أعلى الوسط */
+        var mid = touchMid(ev.touches);
+        var pageEl = paged.pages[paged.idx];
+        var fitEl = pageEl && pageEl.querySelector('.wpage-fit');
+        var pr = pageEl && pageEl.getBoundingClientRect();
+        var mx = mid.x - (pr ? pr.left : 0) - (fitEl ? fitEl.offsetLeft || 0 : 0);
+        var my = mid.y - (pr ? pr.top : 0) - (fitEl ? fitEl.offsetTop || 0 : 0);
+        var fitW = (fitEl && fitEl.clientWidth) || $('bookBody').clientWidth ||
+          window.innerWidth || 400;
+        var r = paged.zoom / pinch.pagedZoom;
+        paged.tx = mx - fitW / 2 - r * (pinch.mx - fitW / 2 - pinch.tx);
+        paged.ty = my - r * (pinch.my - pinch.ty);
         clampPagedPan();
         applyPagedZoom();
         showPagedZoomBadge();
@@ -2195,17 +2245,27 @@
   function endTouch(ev) {
     if (pinch && (!ev.touches || ev.touches.length < 2)) {
       var wasPaged = pinch.pagedZoom != null;
+      var font0 = pinch.font;
       pinch = null;
       if (wasPaged && typeof paged !== 'undefined' && paged) {
         if (paged.zoom > 0.95 && paged.zoom < 1.05) resetPagedZoom();
         else { clampPagedPan(); applyPagedZoom(); }
         showPagedZoomBadge();
+        /* 1.68: الإصبع الباقي يكمل سحب المكبّرة من موضعه */
+        if (paged.zoom > 1 && ev.touches && ev.touches.length === 1)
+          pagedSwipe = { t: ev.timeStamp || Date.now(),
+            x: ev.touches[0].clientX, y: ev.touches[0].clientY,
+            dragging: false, dir: 0, dx: 0, pan: true,
+            tx: paged.tx, ty: paged.ty, overX: 0,
+            pts: [{ x: ev.touches[0].clientX, t: ev.timeStamp || Date.now() }] };
       } else {
         applyFontSize(settings.font, true);
         showPinchBadge();
         /* خط أكبر/أصغر في كتاب منضّد: إعادة تصفيح بقياسه الجديد
            مع بقاء موضعه، لا تصغير الصفحة رجوعًا (1.53) */
-        if (typeof paged !== 'undefined' && paged && !paged.writer)
+        /* 1.68: خط لم يتغير لا إعادة تصفيح فلا قفز صفحة */
+        if (settings.font !== font0 &&
+            typeof paged !== 'undefined' && paged && !paged.writer)
           setupPagedReader(true);
       }
       suppressClickUntil = Date.now() + 400;
@@ -2561,10 +2621,15 @@
   }
   function setupPagedReader(keepAnchor) {
     reattachAllPages(); /* إعادة تصفيح: كل الصفحات تعود أولًا */
-    var anchorEl = null;
+    var anchorEl = null, anchorText = '', oldIdx = 0, oldCount = 0;
     if (keepAnchor && paged && paged.pages[paged.idx]) {
       var scale0 = paged.pages[paged.idx].querySelector('.wpage-scale');
       anchorEl = scale0 && scale0.firstElementChild;
+      /* 1.68: مرساة بنص أول الصفحة؛ العنصر قد يُفكّ أو يُقسّم
+         عند إعادة التصفيح فيقفز القارئ للغلاف، والنص يبقى */
+      anchorText = (anchorEl ? anchorEl.textContent : '')
+        .replace(/\s+/g, ' ').trim().slice(0, 40);
+      oldIdx = paged.idx; oldCount = paged.pages.length;
     }
     paged = null;
     $('bookBody').classList.remove('paged');
@@ -2648,9 +2713,18 @@
        النظام (1.55)، ولا يطلق أول resize تصفيحًا ثانيًا */
     pagedW = window.innerWidth; pagedH = window.innerHeight;
     pagedSize = pagedW + 'x' + pagedH;
-    if (anchorEl) {
-      var ai = pagedIndexOf(anchorEl);
+    if (anchorEl || anchorText) {
+      var ai = anchorEl ? pagedIndexOf(anchorEl) : -1;
+      if (ai < 0 && anchorText) {
+        for (var pi = 0; pi < paged.pages.length; pi++) {
+          if (paged.pages[pi].textContent.replace(/\s+/g, ' ')
+              .indexOf(anchorText) >= 0) { ai = pi; break; }
+        }
+      }
       if (ai >= 0) paged.idx = ai;
+      else if (oldCount > 1)
+        paged.idx = Math.min(paged.pages.length - 1,
+          Math.round(oldIdx / (oldCount - 1) * (paged.pages.length - 1)));
     }
     layoutPaged();
     fitPagedPages();
@@ -2689,6 +2763,9 @@
     /* هامش أمان ١٪: قياس قبل استقرار خط/صورة لا يقصّ آخر بيت (1.48) */
     if (s < 1) s *= 0.99;
     page.dataset.fit = s;
+    /* 1.68: قياس المحتوى الفعلي لحدود سحبه مكبّرًا */
+    page.dataset.contentW = Math.round(naturalW * s);
+    page.dataset.contentH = Math.round(naturalH * s);
     wrap.style.transform = s < 1 ? 'scale(' + s + ')' : '';
   }
   function fitPagedPages() {
@@ -2710,15 +2787,23 @@
   function clampPagedPan() {
     if (!paged) return;
     var body = $('bookBody');
-    var W = body.clientWidth || window.innerWidth || 400;
-    var fit = paged.pages[paged.idx] &&
-      paged.pages[paged.idx].querySelector('.wpage-fit');
+    var page = paged.pages[paged.idx];
+    var fit = page && page.querySelector('.wpage-fit');
+    var W = (fit && fit.clientWidth) || body.clientWidth ||
+      window.innerWidth || 400;
     var H = (fit && fit.clientHeight) || body.clientHeight ||
       window.innerHeight || 700;
-    var mx = Math.max(0, (W * paged.zoom - W) / 2);
-    var my = Math.max(0, (H * paged.zoom - H) / 2);
+    /* 1.68: حدود السحب بقياس المحتوى الفعلي لا الشاشة، وأصل
+       التحويل أعلى الوسط حيث يبدأ المحتوى: صفحة قصيرة كانت
+       تُكبَّر حول مركز منطقة فارغة فتطير كتابتها خارج الشاشة،
+       وسحبها بحدود الشاشة يخرجها كلها قبل طرف يقلّب. ما فاض
+       عن الشاشة وحده يُسحب، وما دخلها كله يبقى ظاهرًا مكانه */
+    var cw = (page && +page.dataset.contentW) || W;
+    var ch = (page && +page.dataset.contentH) || H;
+    var mx = Math.max(0, (cw * paged.zoom - W) / 2);
     paged.tx = Math.min(mx, Math.max(-mx, paged.tx));
-    paged.ty = Math.min(my, Math.max(-my, paged.ty));
+    var overY = Math.max(0, ch * paged.zoom - H);
+    paged.ty = Math.min(0, Math.max(-overY, paged.ty));
   }
   function applyPagedZoom() {
     if (!paged) { showZoomChip('pagedZoomReset', 1); return; }
@@ -2730,6 +2815,7 @@
       if (oldFit) oldFit.style.transform = '';
     }
     paged.zoomPage = page;
+    clampPagedPan();
     var fit = page && page.querySelector('.wpage-fit');
     if (fit) fit.style.transform = paged.zoom !== 1
       ? 'translate(' + paged.tx + 'px,' + paged.ty + 'px) scale(' + paged.zoom + ')'
@@ -2827,9 +2913,10 @@
     void curEl.offsetWidth;
     curEl.style.transform = 'translateX(' + (commit ? dir * W : 0) + 'px)';
     if (nEl) nEl.style.transform = 'translateX(' + (commit ? 0 : -dir * W) + 'px)';
+    var seq = ++pagedSettleSeq;
     var done = false;
     var finish = function () {
-      if (done) return; done = true;
+      if (done || seq !== pagedSettleSeq) return; done = true;
       paged.animating = false;
       if (commit && paged.neighbor) {
         paged.idx = paged.neighbor.idx;
@@ -2845,6 +2932,7 @@
     setTimeout(finish, 320);
   }
   var pagedSwipe = null;
+  var pagedSettleSeq = 0; /* 1.68 */
   $('bookBody').addEventListener('touchstart', function (ev) {
     /* 1.23: التقليب بالتمرير يعمل أثناء وضع التصحيح أيضًا؛ كان
        معطّلًا بشرط !editing فتجمّدت الصفحة لا يمين ولا يسار ما دام

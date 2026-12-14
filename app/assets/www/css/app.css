@@ -225,7 +225,7 @@ button:disabled{opacity:.45}
 #bookBody.paged .wpage.cur{visibility:visible;z-index:2}
 #bookBody.paged .wpage.neighbor{visibility:visible;z-index:1}
 /* منطقة المحتوى: ما تبقّى من الصفحة فوق رقمها، والقرصة تحرّكها */
-#bookBody.paged .wpage-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative;transform-origin:center center}
+#bookBody.paged .wpage-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative;transform-origin:top center} /* 1.68 */
 #bookBody.paged .wpage.cur .wpage-fit{will-change:transform}
 /* غلاف الملاءمة: يُصغَّر قياسه حتى يدخل المحتوى كله في المنطقة */
 #bookBody.paged .wpage-scale{display:flow-root;transform-origin:top center}
