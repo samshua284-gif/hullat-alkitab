@@ -384,14 +384,28 @@
     cur.updated = Date.now(); persist();
     $('wrSaved').textContent = 'أُعيدت جميع إعدادات الخط والألوان إلى القيم الافتراضية ✓';
   }
-  $('wrResetPage').onclick = function () {
-    if (confirm('إعادة الخط والألوان وعنوان هذه الصفحة فقط إلى الإعدادات الافتراضية؟')) resetCurrentPageStyles();
+  /*
+   * لا نستخدم window.confirm هنا: MainActivity لا يثبت WebChromeClient،
+   * ولذلك لا تُعرض نافذة JavaScript confirm داخل WebView على Android
+   * ويُلغى الحدث بصمت. أزرار إعادة الضبط تنفّذ مباشرة وتعرض نتيجة الحفظ.
+   */
+  $('wrResetPage').type = 'button';
+  $('wrResetBook').type = 'button';
+  $('wrResetAll').type = 'button';
+  $('wrResetPage').onclick = function (ev) {
+    ev.preventDefault();
+    if (cur) resetCurrentPageStyles();
+    else A.toast('افتح مسودة أولًا لإعادة ضبط الصفحة');
   };
-  $('wrResetBook').onclick = function () {
-    if (confirm('إعادة أنماط المتن وعناوين الصفحات في الكتاب كله إلى الإعدادات الافتراضية؟')) resetBookPageStyles();
+  $('wrResetBook').onclick = function (ev) {
+    ev.preventDefault();
+    if (cur) resetBookPageStyles();
+    else A.toast('افتح مسودة أولًا لإعادة ضبط صفحات الكتاب');
   };
-  $('wrResetAll').onclick = function () {
-    if (confirm('إعادة جميع إعدادات الخط والألوان، بما فيها عنوان الكتاب واسم الكاتب، إلى القيم الافتراضية؟')) resetAllDefaultStyles();
+  $('wrResetAll').onclick = function (ev) {
+    ev.preventDefault();
+    if (cur) resetAllDefaultStyles();
+    else A.toast('افتح مسودة أولًا لإعادة جميع الإعدادات');
   };
 
   /* التنضيد: كل صفحة فصل بعنوانها، بأنماط الكاتب */
