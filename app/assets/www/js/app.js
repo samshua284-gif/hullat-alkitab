@@ -1587,22 +1587,50 @@
     var bg = $('ocrBgLabel');
     if (bg && conv.background && ocrConverting === conv)
       bg.textContent = 'تحويل «' + conv.title + '» في الخلفية — ' + msg;
+    var mini = $('ocrBgMini');
+    if (mini && conv.background && conv.barHidden && ocrConverting === conv)
+      mini.textContent = 'تحويل جارٍ' + (typeof conv.pct === 'number' && conv.pct
+        ? ' · ' + E.toArabicDigits(conv.pct) + '٪' : '');
   }
-  function hideOcrBgBar() { $('ocrBgBar').style.display = 'none'; }
+  function hideOcrBgBar() {
+    $('ocrBgBar').style.display = 'none';
+    var mini = $('ocrBgMini'); if (mini) mini.style.display = 'none';
+  }
+  /* 1.66 بملاحظة Hilal: شريط التحويل في الخلفية لا يختفي —
+     زر «إخفاء» في الشريط نفسه يخفيه والتحويل يكمل، ويبقى زر
+     صغير «تحويل جارٍ» لا يحجب الاستعمال يعيده بنقرة، وإشعار
+     الاكتمال يظهر ولو كان الشريط مخفيًا */
+  function hideOcrBgBarOnly(conv) {
+    conv.barHidden = true;
+    $('ocrBgBar').style.display = 'none';
+    var mini = $('ocrBgMini');
+    mini.textContent = 'تحويل جارٍ' + (typeof conv.pct === 'number' && conv.pct
+      ? ' · ' + E.toArabicDigits(conv.pct) + '٪' : '');
+    mini.onclick = function () { showOcrBgBar(conv); };
+    mini.style.display = 'block';
+    toast('أُخفي الشريط والتحويل يكمل؛ انقر «تحويل جارٍ» لإعادته');
+  }
   function showOcrBgBar(conv) {
+    conv.barHidden = false;
     var bar = $('ocrBgBar');
+    $('ocrBgMini').style.display = 'none';
     $('ocrBgLabel').textContent = 'تحويل «' + conv.title +
       '» في الخلفية — ' + (conv.labelText || 'تبدأ القراءة…');
-    var showBtn = $('ocrBgShow'), cancelBtn = $('ocrBgCancel');
+    var showBtn = $('ocrBgShow'), hideBtn = $('ocrBgHide'),
+        cancelBtn = $('ocrBgCancel');
     showBtn.textContent = 'إظهار'; showBtn.style.display = '';
+    hideBtn.textContent = 'إخفاء'; hideBtn.style.display = '';
     cancelBtn.textContent = 'إلغاء التحويل'; cancelBtn.style.display = '';
     showBtn.onclick = function () { showConvSheet(conv); };
+    hideBtn.onclick = function () { hideOcrBgBarOnly(conv); };
     cancelBtn.onclick = function () { cancelConversion(conv); };
     bar.style.display = 'flex';
   }
   /* إشعار واضح باقٍ حتى يراه: نجاح الإضافة أو خطأ في الخلفية */
   function showOcrNotice(msg, goLibrary) {
     var bar = $('ocrBgBar');
+    $('ocrBgMini').style.display = 'none';
+    $('ocrBgHide').style.display = 'none';
     $('ocrBgLabel').textContent = msg;
     var showBtn = $('ocrBgShow'), cancelBtn = $('ocrBgCancel');
     if (goLibrary) {

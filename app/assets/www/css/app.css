@@ -184,6 +184,8 @@ input[type=range]{width:calc(100% - 24px);margin:4px 12px;accent-color:var(--acc
 #ocrBgBar{position:fixed;bottom:56px;right:10px;left:10px;background:#1c1409;color:#f5d97e;border:1px solid var(--gold);border-radius:12px;padding:8px 10px;z-index:65;display:flex;align-items:center;gap:8px;font-size:13px;box-shadow:0 4px 18px rgba(0,0,0,.35)}
 #ocrBgBar span{flex:1;line-height:1.6}
 #ocrBgBar button{background:rgba(201,162,39,.18);color:#f5d97e;border:1px solid var(--gold);border-radius:9px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+/* 1.66: زر صغير لإعادة شريط التحويل بعد إخفائه، لا يحجب الاستعمال */
+#ocrBgMini{position:fixed;bottom:64px;right:10px;background:#1c1409;color:#f5d97e;border:1px solid var(--gold);border-radius:999px;padding:6px 14px;z-index:65;font:inherit;font-size:13px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .ocrprog{height:12px;background:rgba(201,162,39,.25);border-radius:6px;overflow:hidden;margin:14px 0 8px}
 .ocrprog i{display:block;height:12px;background:var(--gold);border-radius:6px;width:0;transition:width .3s}
 /* مراجعة كلمات OCR المشكوك فيها */
