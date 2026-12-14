@@ -62,7 +62,7 @@ function boot() {
 
 (async () => {
   const java = fs.readFileSync(JAVA, 'utf8');
-  ok(/new File\(getFilesDir\(\), "ocr-v5"\)/.test(java),
+  ok(/new File\(getFilesDir\(\), "ocr-v6"\)/.test(java),
      'ذاكرة OCR بإصدار الإعدادات الحالية (لا صفحات ما قبل 1.5/1.7)');
   ok(!/new File\(getFilesDir\(\), "ocr"\)/.test(java), 'لا رجوع لمجلد الذاكرة القديم');
 

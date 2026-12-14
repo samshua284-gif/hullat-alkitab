@@ -661,7 +661,7 @@ public class MainActivity extends Activity {
        كلمات عربية بثقة ≥10 (قياس 1.7 على صفحات حقيقية: عتبة 30 كانت تحذف
        26-29٪ من الكلمات العربية في الخط القديم و12٪ في الحديث، فتظهر الأسطر
        مقطوعة؛ عتبة 10 رفعت الاستدعاء 63-66٪←74-75٪ قديمًا و88٪←100٪ حديثًا)،
-       عناوين بسطر أكبر خطًا، وقائمة كلمات منخفضة الثقة (<70) تبقى في النص
+       عناوين بسطر أكبر خطًا، وقائمة كلمات منخفضة الثقة (<80) تبقى في النص
        معلَّمة لمراجعة المستخدم وتصحيحها معجميًا في الواجهة لا محذوفة بصمت.
        المحذوف فقط هراء بلا حرف عربي أو بثقة دون 10.
        الناتج JSON: {"text": "...", "low": ["كلمة", ...]} */
@@ -697,7 +697,12 @@ public class MainActivity extends Activity {
                     int[] box = it.getBoundingBox(word);
                     if (box != null && box.length >= 4)
                         curHeight = Math.max(curHeight, box[3] - box[1]);
-                    if (conf < 70f) low.put(t);
+                    /* قياس 1.47 على 11 صفحة حقيقية معروفة النص (مقامات مشكّلة
+                       وشمائل حديثة وصفحة «رسالة من غريق»): توسيع قائمة
+                       منخفضة الثقة إلى <80 مع مرشّحة قاموس بتكرار ≥1 رفع
+                       F1 الكلمات 47.8 ← 50.2 بصفر إفساد لكلمة صحيحة،
+                       بينما <90 أفسد كلمة و<101 أفسد سبعًا فلم يُعتمدا */
+                    if (conf < 80f) low.put(t);
                 }
                 boolean endLine = it.isAtFinalElement(line, word);
                 boolean endPara = it.isAtFinalElement(para, word);
@@ -827,7 +832,7 @@ public class MainActivity extends Activity {
            1.11: نصف صفحة 31 من «رسالة من غريق» مفقود). مجلد جديد بإصدار
            الإعدادات الحالية (معالجة 1.5 + عتبة 10 + ترتيب كتل) يعيد قراءة
            الصفحات مرة واحدة بالإعدادات المقاسة ولا يمسّ القديم. */
-        File dir = new File(new File(getFilesDir(), "ocr-v5"),
+        File dir = new File(new File(getFilesDir(), "ocr-v6"),
             id.replaceAll("[^A-Za-z0-9_-]", "_"));
         if (!dir.exists()) dir.mkdirs();
         return dir;

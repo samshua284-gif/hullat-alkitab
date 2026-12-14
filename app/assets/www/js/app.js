@@ -928,7 +928,7 @@
     var out = [];
     Object.keys(dictNorm).forEach(function (n) {
       var e = dictNorm[n];
-      if (n !== bare && e.freq >= 2 && Math.abs(n.length - bare.length) <= 1
+      if (n !== bare && e.freq >= 1 && Math.abs(n.length - bare.length) <= 1
           && (n[0] === bare[0] || n[n.length - 1] === bare[bare.length - 1])
           && lev1(bare, n)) out.push(e);
     });
@@ -953,8 +953,11 @@
       seen[bare] = 1;
       var cand = dictCandidates(bare);
       if (cand.length >= 1) {
-        /* قياس 1.13 على 6 صفحات حقيقية: اختيار المرشّحة الأعلى تكرارًا
-           مع قاموس أوسع رفع F1 من 61.3 إلى 63.2 بصفر إفساد */
+        /* قياس 1.13: المرشّحة الأعلى تكرارًا مع قاموس أوسع.
+           قياس 1.47 على 11 صفحة حقيقية: قبول مرشّحة التكرار 1
+           (كلمة وردت مرة في الكتابين) مع قائمة ثقة <80 رفع F1
+           من 47.8 إلى 50.2 بصفر إفساد؛ مسافة تحرير 2 خفضته
+           إلى 50.4 على مجموعة 1.13 فلم تُعتمد */
         var re = new RegExp('(^|\\s)' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)', 'g');
         var before = text;
         text = text.replace(re, '$1' + cand[0]);
