@@ -64,6 +64,14 @@
         && !/[.؟!]$/.test(t)) {
       return t;
     }
+    /* «فصل: عليك من العمل ما تطيق» (1.45): عنوان فصل بلا «ال»
+       وبنقطتين كان يفوت الكشف فيصير أول فقرة في الفصل ويصيب
+       فاءه الحرف الأول المميز كبيرًا ملوّنًا عن بقية العنوان
+       (لقطة Hilal). الآن عنوان فصل كغيره بحروف متناسقة */
+    if (t.length <= 90 &&
+        /^(فصل|باب|مبحث|مطلب|مسألة|تنبيه|فائدة|خاتمة|مقدمة)\s*[:：]/.test(t)) {
+      return t;
+    }
     return null;
   }
 
@@ -269,7 +277,9 @@
       return '<p class="hadith"><span class="num">﴿' + toArabicDigits(b.num) + '﴾</span> ' +
         (b.isnad ? '<span class="isnad">' + esc(b.isnad) + '</span> ' : '') + renderInline(b.text) + '</p>';
     }
-    return '<p' + (isFirst ? ' class="first"' : '') + '>' + renderInline(b.text) + '</p>';
+    /* لا حرف أول مميز على عنوان فصل جاء فقرة أولى (1.45) */
+    return '<p' + (isFirst && !headingOf(b.text) ? ' class="first"' : '') +
+      '>' + renderInline(b.text) + '</p>';
   }
 
   /* نمط صفحة الكاتب كما اختاره تمامًا: خط وحجم ولون وخلفية،
@@ -382,7 +392,12 @@
      ويصغّر محتواها الأطول حتى يدخل كله في صفحتها بلا قصّ حرف أو
      صورة وبلا فيض لصفحة فارغة، كما يفعل القارئ على الشاشة. */
   function printFitHTML(html) {
-    if (String(html).indexOf('writer-chapter') < 0) return html;
+    /* كتاب منزّل قبل 1.45: عنوان «فصل:…» فقرة أولى بحرف مميز
+       كبير ملوّن — يُنزع عنه في PDF كما في القارئ */
+    html = String(html).replace(
+      /<p class="first">((?:فصل|باب|مبحث|مطلب|مسألة|تنبيه|فائدة|خاتمة|مقدمة)\s*[:：])/g,
+      '<p>$1');
+    if (html.indexOf('writer-chapter') < 0) return html;
     var fitRules = PRINT_RULES.map(function (r) {
       return r[0].split(',').map(function (sel) {
         return 'html.printfit ' + sel.trim();

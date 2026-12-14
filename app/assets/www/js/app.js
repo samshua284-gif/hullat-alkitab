@@ -1752,13 +1752,21 @@
   /* أرقام الصفحات والفصول ظاهرة أثناء القراءة (1.44): كتاب التمرير
      العمودي (منزّل أو تراثي) شارة هادئة أسفل الشاشة تقول صفحة كذا
      من كذا (بشاشات القراءة) والفصل كذا من كذا، تتحدث مع التمرير
-     وتبقى ظاهرة ولو أُخفي الشريط العلوي. كتاب الكاتب أرقامه تحت
-     صفحاته فلا شارة تزاحمه */
+     ولو أُخفي الشريط العلوي، ثم تختفي وحدها بعد ٢٫٥ ثانية من
+     ظهورها/تحدّثها فلا تحجب آخر سطر، وتعود عند التمرير أو
+     تغيير الصفحة (1.45، شكوى Hilal أنها لا تختفي). كتاب الكاتب
+     أرقامه تحت صفحاته فلا شارة تزاحمه */
+  var readerBadgeTimer = null;
+  function hideReaderPageBadge() {
+    clearTimeout(readerBadgeTimer); readerBadgeTimer = null;
+    var badge = $('readerPageBadge');
+    if (badge) badge.classList.remove('on');
+  }
   function updateReaderPageBadge() {
     var badge = $('readerPageBadge');
     if (!badge) return;
     if (currentView !== 'reader' || paged || !cur) {
-      badge.classList.remove('on'); return;
+      hideReaderPageBadge(); return;
     }
     var vh = window.innerHeight || 700;
     var totalH = Math.max(document.body.scrollHeight,
@@ -1778,6 +1786,8 @@
     }
     badge.textContent = text;
     badge.classList.add('on');
+    clearTimeout(readerBadgeTimer);
+    readerBadgeTimer = setTimeout(hideReaderPageBadge, 2500);
   }
   window.addEventListener('scroll', function () {
     if (currentView === 'reader' && !paged) updateReaderPageBadge();
@@ -1793,6 +1803,13 @@
       var style = doc.querySelector('style');
       $('bookBody').innerHTML = '<style>' + scopeCSS(style ? style.textContent : '') + themeOverride() + '</style>' +
         doc.body.innerHTML;
+      /* كتاب منزّل قبل 1.45: «فصل:…» فقرة أولى أصاب فاءها الحرف
+         الأول المميز كبيرًا ملوّنًا عن بقية العنوان (لقطة Hilal) —
+         يُنزع عنها عند الفتح فيظهر العنوان بحروف متناسقة */
+      $('bookBody').querySelectorAll('p.first').forEach(function (p) {
+        if (/^\s*(فصل|باب|مبحث|مطلب|مسألة|تنبيه|فائدة|خاتمة|مقدمة)\s*[:：]/
+            .test(p.textContent)) p.classList.remove('first');
+      });
       $('bookBody').classList.remove('editing');
       editing = false; $('rEdit').classList.remove('on');
       $('view-reader').classList.remove('immersive');
@@ -1844,8 +1861,7 @@
   function closeReader() {
     saveProgress(); stopTts();
     paged = null;
-    var badge = $('readerPageBadge');
-    if (badge) badge.classList.remove('on');
+    hideReaderPageBadge();
     applyPagedZoom(); /* إخفاء زر الحجم الطبيعي خارج القارئ */
     $('bookBody').classList.remove('paged');
     $('view-reader').classList.remove('paged');
