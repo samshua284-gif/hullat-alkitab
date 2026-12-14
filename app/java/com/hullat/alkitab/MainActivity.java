@@ -809,7 +809,7 @@ public class MainActivity extends Activity {
                     pages.add(ocrBitmap(api, bmp));
                     bmp.recycle();
                 }
-                api.recycle();
+                api.end();
                 String merged = mergeOcrPages(pages);
                 try {
                     if (new JSONObject(merged).optString("text").isEmpty())
@@ -873,7 +873,7 @@ public class MainActivity extends Activity {
                     File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
                     if (pageFile.exists()) continue; // مقروءة سلفًا: استئناف
                     if (ocrCancelled) {
-                        if (api != null) api.recycle();
+                        if (api != null) api.end();
                         callback(cb, false, "أُلغي التحويل؛ ما قُرئ محفوظ، واضغط «تحويله كتابًا منضّدًا» للاستئناف من حيث توقف");
                         return;
                     }
@@ -889,7 +889,7 @@ public class MainActivity extends Activity {
                     }
                     ocrProgress(id, ocrDoneCount(id), pages);
                 }
-                if (api != null) api.recycle();
+                if (api != null) api.end();
                 ArrayList<String> pageTexts = new ArrayList<>();
                 for (int i = 0; i < pages; i++) {
                     File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
@@ -1057,7 +1057,7 @@ public class MainActivity extends Activity {
                     Bitmap bmp = renderPdfPage(file, idx, 2000);
                     String text = ocrBitmap(api, bmp);
                     bmp.recycle();
-                    api.recycle();
+                    api.end();
                     try (OutputStream out = new FileOutputStream(pageFile)) {
                         out.write(text.getBytes(StandardCharsets.UTF_8));
                     }
