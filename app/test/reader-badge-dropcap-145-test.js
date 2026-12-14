@@ -93,7 +93,10 @@ function boot(mem) {
   const res = d.querySelector('#wsResults .result');
   ok(!!res, 'نتيجة البحث ظهرت');
   res.click();
-  await sleep(150);
+  await sleep(500);
+  /* 1.73: التنزيل ينتهي في مكتبتي بإشعار لا فتح مصفّح دفعة واحدة */
+  [...d.querySelectorAll('#libGrid .book')].find(b => b.textContent.includes('الجمل في النحو')).click();
+  await sleep(80);
   const body = d.getElementById('bookBody');
   ok(d.getElementById('view-reader').classList.contains('on'),
     'الكتاب المنزّل فُتح في القارئ');

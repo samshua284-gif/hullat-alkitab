@@ -81,7 +81,10 @@ function swipe(w, el, dx) {
   d.getElementById('wsGo').click();
   await sleep(60);
   d.querySelector('#wsResults .result').click();
-  await sleep(150);
+  await sleep(500);
+  /* 1.73: التنزيل ينتهي في مكتبتي بإشعار لا فتح مصفّح دفعة واحدة */
+  [...d.querySelectorAll('#libGrid .book')].find(b => b.textContent.includes('الجمل في النحو')).click();
+  await sleep(80);
   const body = d.getElementById('bookBody');
   const paged = () => w.HullatApp.getPaged();
   ok(body.classList.contains('paged') && paged() && !paged().writer,

@@ -3922,6 +3922,12 @@
       ocrConverting.background = true;
       showOcrBgBar(ocrConverting);
     }
+    if (typeof wsDownloading !== 'undefined' && wsDownloading &&
+        wsDownloading.sheetOpen) {
+      wsDownloading.sheetOpen = false;
+      wsDownloading.background = true;
+      showDlBgBar(wsDownloading);
+    }
   }
   $('scrim').onclick = closeSheet;
 
@@ -4160,15 +4166,190 @@
       });
     });
   };
+  /* 1.73 عيب Hilal: تنزيل كتاب من «نص نظيف» علّق التطبيق ولا
+     مسار يفتح. التنزيل نفسه كان دفعات، لكن ما بعده كتلة متزامنة
+     واحدة: تنظيف ويكي كل الصفحات، وتحليل النص، وتجميع HTML،
+     والحفظ، ثم فتح الكتاب مصفّحًا كله — فتجمّد هاتفه الضعيف.
+     الآن كالتحويل: ورقة تقدم بزر «إخفاء» يعمل في الخلفية بشريط
+     ظاهر وإلغاء، وكل خطوة دفعات متنازلة للواجهة، والنهاية
+     إضافة لمكتبتي بإشعار لا فتح مصفّح دفعة واحدة. */
+  var wsDownloading = null;
+  function setDlLabel(job, msg, pct) {
+    job.labelText = msg;
+    if (typeof pct === 'number') job.pct = pct;
+    var label = $('dlProgLabel'), bar = $('dlProgBar');
+    if (label && job.sheetOpen) label.textContent = msg;
+    if (bar && job.sheetOpen && typeof job.pct === 'number')
+      bar.style.width = job.pct + '%';
+    var bg = $('dlBgLabel');
+    if (bg && job.background && wsDownloading === job)
+      bg.textContent = 'تنزيل «' + job.title + '» في الخلفية — ' + msg;
+    var mini = $('dlBgMini');
+    if (mini && job.background && job.barHidden && wsDownloading === job)
+      mini.textContent = 'تنزيل جارٍ' + (job.pct
+        ? ' · ' + E.toArabicDigits(job.pct) + '٪' : '');
+    var box = $('wsResults');
+    if (box && !job.background) box.innerHTML =
+      '<div class="spin">' + E.esc(msg) + '</div>';
+  }
+  function hideDlBgBar() {
+    $('dlBgBar').style.display = 'none';
+    $('dlBgMini').style.display = 'none';
+  }
+  function hideDlBarOnly(job) {
+    job.barHidden = true;
+    $('dlBgBar').style.display = 'none';
+    var mini = $('dlBgMini');
+    mini.textContent = 'تنزيل جارٍ' + (job.pct
+      ? ' · ' + E.toArabicDigits(job.pct) + '٪' : '');
+    mini.onclick = function () { showDlBgBar(job); };
+    mini.style.display = 'block';
+    toast('أُخفي الشريط والتنزيل يكمل؛ انقر «تنزيل جارٍ» لإعادته');
+  }
+  function showDlBgBar(job) {
+    job.barHidden = false;
+    $('dlBgMini').style.display = 'none';
+    $('dlBgLabel').textContent = 'تنزيل «' + job.title +
+      '» في الخلفية — ' + (job.labelText || 'يبدأ التنزيل…');
+    var showBtn = $('dlBgShow'), hideBtn = $('dlBgHide'),
+        cancelBtn = $('dlBgCancel');
+    showBtn.textContent = 'إظهار'; showBtn.style.display = '';
+    hideBtn.textContent = 'إخفاء'; hideBtn.style.display = '';
+    cancelBtn.textContent = 'إلغاء التنزيل'; cancelBtn.style.display = '';
+    showBtn.onclick = function () { showDlSheet(job); };
+    hideBtn.onclick = function () { hideDlBarOnly(job); };
+    cancelBtn.onclick = function () { cancelDownload(job); };
+    $('dlBgBar').style.display = 'flex';
+  }
+  function showDlNotice(msg, goLibrary) {
+    $('dlBgMini').style.display = 'none';
+    $('dlBgHide').style.display = 'none';
+    $('dlBgLabel').textContent = msg;
+    var showBtn = $('dlBgShow'), cancelBtn = $('dlBgCancel');
+    if (goLibrary) {
+      showBtn.textContent = 'مكتبتي'; showBtn.style.display = '';
+      showBtn.onclick = function () {
+        hideDlBgBar(); renderLibrary(); show('home');
+      };
+    } else showBtn.style.display = 'none';
+    cancelBtn.textContent = 'إغلاق'; cancelBtn.style.display = '';
+    cancelBtn.onclick = hideDlBgBar;
+    $('dlBgBar').style.display = 'flex';
+  }
+  function cancelDownload(job) {
+    job.cancelled = true;
+    setDlLabel(job, 'جارٍ إلغاء التنزيل…');
+  }
+  function finishDlCancel(job) {
+    var wasBg = job.background, wasSheet = job.sheetOpen;
+    if (wsDownloading === job) wsDownloading = null;
+    job.sheetOpen = false; job.background = false;
+    if (wasSheet) closeSheet();
+    hideDlBgBar();
+    $('wsResults').innerHTML =
+      '<p class="note">أُلغي تنزيل «' + E.esc(job.title) + '».</p>';
+    toast('أُلغي التنزيل');
+    if (wasBg) showDlNotice('أُلغي تنزيل «' + job.title + '»', false);
+  }
+  function showDlSheet(job) {
+    job.background = false; job.sheetOpen = true;
+    hideDlBgBar();
+    openSheet('<h3>جارٍ تنزيل «' + E.esc(job.title) + '»</h3>' +
+      '<div class="ocrprog"><i id="dlProgBar" style="width:' +
+      (job.pct || 0) + '%"></i></div>' +
+      '<p class="note" id="dlProgLabel" style="padding:0">' +
+      E.esc(job.labelText || 'يبدأ التنزيل…') + '</p>' +
+      '<p class="note" style="padding:0">«إخفاء» يخفي هذه الورقة ويترك ' +
+      'التنزيل والتنضيد يعملان في الخلفية أثناء استعمالك التطبيق، ' +
+      'ويُضاف الكتاب تلقائيًا إلى مكتبتك عند اكتماله.</p>' +
+      '<div class="row" style="padding:0">' +
+      '<button class="btn" id="dlHide">إخفاء</button>' +
+      '<button class="btn alt" id="dlCancel">إلغاء التنزيل</button></div>',
+      function (sheet) {
+        sheet.querySelector('#dlHide').onclick = function () {
+          job.background = true; job.sheetOpen = false;
+          closeSheet(); showDlBgBar(job);
+          toast('يعمل التنزيل في الخلفية؛ استعمل التطبيق كما تشاء');
+        };
+        sheet.querySelector('#dlCancel').onclick = function () {
+          cancelDownload(job);
+        };
+      });
+  }
+  function newDlJob(title) {
+    if (wsDownloading) { showDlSheet(wsDownloading); return null; }
+    var job = { title: title, cancelled: false, background: false,
+      sheetOpen: false, barHidden: false, labelText: '', pct: 0 };
+    wsDownloading = job;
+    showDlSheet(job);
+    return job;
+  }
+  /* تنضيد النص المنزّل وحفظه دفعات متنازلة، وإشعار عند الإضافة */
+  function finishDownloadBook(job, text, author, extraMsg, firstChapter) {
+    var cancelled = function () { return job.cancelled; };
+    var entry = null;
+    var abort = function () {
+      if (entry) blobDelete(bookBlob(entry.id));
+      finishDlCancel(job);
+    };
+    setDlLabel(job, 'جارٍ بناء فصول الكتاب…', 90);
+    E.parseTextAsync(text, { title: job.title, author: author,
+      firstChapter: firstChapter || 'بداية الكتاب' },
+      cancelled, null, function (book) {
+      if (!book || job.cancelled) { abort(); return; }
+      setDlLabel(job, 'جارٍ تجميع صفحات الكتاب المنضّد…', 94);
+      E.renderBookHTMLAsync(book, settings.readTheme, cancelled, null,
+        function (html) {
+        if (!html || job.cancelled) { abort(); return; }
+        var waits = 0;
+        var saveStep = function () {
+          if (job.cancelled) { abort(); return; }
+          if (migrationQueue.length && waits++ < 600) {
+            setDlLabel(job, 'جارٍ حفظ الكتاب في مكتبتك…', 97);
+            setTimeout(saveStep, 50);
+            return;
+          }
+          setDlLabel(job, 'جارٍ حفظ الكتاب في مكتبتك…', 97);
+          setTimeout(function () {
+            if (job.cancelled) { abort(); return; }
+            entry = { id: 'u' + Date.now().toString(36),
+              title: book.title, author: book.author };
+            setBookHtml(entry, html);
+            setTimeout(function () {
+              if (job.cancelled) { abort(); return; }
+              userBooks.unshift(entry);
+              persistBooks();
+              setTimeout(function () {
+                var wasBg = job.background, wasSheet = job.sheetOpen;
+                if (wsDownloading === job) wsDownloading = null;
+                job.sheetOpen = false; job.background = false;
+                if (wasSheet) closeSheet();
+                renderLibrary();
+                $('wsResults').innerHTML = '<p class="note">أُضيف «' +
+                  E.esc(job.title) + '» إلى مكتبتك منضّدًا.</p>';
+                var msg = 'أُضيف «' + job.title + '» إلى مكتبتك منضّدًا' +
+                  (extraMsg || '');
+                if (wasBg) { showDlNotice(msg, true); toast(msg); }
+                else { hideDlBgBar(); show('home'); toast(msg); }
+              }, 0);
+            }, 0);
+          }, 0);
+        };
+        saveStep();
+      });
+    });
+  }
   /* تنزيل الكتاب كاملًا: صفحته الأم وصفحاته الفرعية كلها فصولًا بترتيب
      فهرسه، لا صفحة الفهرس وحدها فارغة؛ والقصير حقًا يُعرض متنه كاملًا */
   function downloadWikisource(root) {
-    var box = $('wsResults');
-    function progress(msg) { box.innerHTML = '<div class="spin">' + msg + '</div>'; }
-    progress('جارٍ تنزيل «' + E.esc(root) + '» كاملًا…');
+    var job = newDlJob(root);
+    if (!job) return;
+    setDlLabel(job, 'جارٍ تنزيل «' + root + '» كاملًا…', 2);
     fetchWikisourcePages([root], function (rootMap) {
+      if (job.cancelled) { finishDlCancel(job); return; }
       var rawRoot = rootMap[root] || '';
       fetchSubpageTitles(root, function (subTitles) {
+        if (job.cancelled) { finishDlCancel(job); return; }
         var seen = {}, ordered = [];
         subpageLinks(rawRoot, root).forEach(function (t) {
           if (!seen[t]) { seen[t] = 1; ordered.push(t); }
@@ -4183,15 +4364,19 @@
         if (capped) ordered = ordered.slice(0, 600);
         var raws = {}, done = 0;
         (function batch() {
+          if (job.cancelled) { finishDlCancel(job); return; }
           if (done >= ordered.length) { assemble(); return; }
-          var slice = ordered.slice(done, done + 40);
-          progress('جارٍ تنزيل «' + E.esc(root) + '»: الصفحة ' +
+          /* دفعات صغيرة متنازلة: تحليل JSON أربعين صفحة دفعة
+             واحدة كان يجمّد الواجهة على هاتف ضعيف */
+          var slice = ordered.slice(done, done + 10);
+          setDlLabel(job, 'جارٍ تنزيل «' + root + '»: الصفحة ' +
             E.toArabicDigits(Math.min(done + slice.length, ordered.length)) +
-            ' من ' + E.toArabicDigits(ordered.length) + '…');
+            ' من ' + E.toArabicDigits(ordered.length) + '…',
+            ordered.length ? Math.round(80 * done / ordered.length) : 80);
           fetchWikisourcePages(slice, function (map) {
             Object.keys(map).forEach(function (k) { raws[k] = map[k]; });
             done += slice.length;
-            batch();
+            setTimeout(batch, 0);
           });
         })();
         function assemble() {
@@ -4200,38 +4385,50 @@
             chapterNames[t.slice(root.length + 1).replace(/\//g, ' — ')] = 1;
             chapterNames[t.slice(root.length + 1).split('/').pop()] = 1;
           });
-          /* متن الصفحة الأم إن كان متنًا لا فهرس روابط وحده */
           var rootText = cleanWikitext(rawRoot).split('\n').filter(function (l) {
             var t = l.trim().replace(/^##\s*/, '');
             return t && t !== root && !chapterNames[t] &&
               !/^(الفهرس|فهرس|المحتويات|محتويات الكتاب)$/.test(t);
           }).join('\n').trim();
-          var parts = [], chapters = 0;
-          if (rootText.length >= 200 || (!ordered.length && rootText)) {
+          var parts = [], chapters = 0, idx = 0;
+          if (rootText.length >= 200 || (!ordered.length && rootText))
             parts.push(rootText);
-          }
-          ordered.forEach(function (t) {
-            var clean = cleanWikitext(raws[t] || '');
-            if (!clean) return;
-            chapters++;
-            parts.push('## ' + t.slice(root.length + 1).replace(/\//g, ' — ') +
-              '\n\n' + clean);
-          });
-          var text = parts.join('\n\n').trim();
-          if (!text) {
-            box.innerHTML = '<p class="note">لا متن في «' + E.esc(root) +
-              '» ولا في صفحاته الفرعية. جرّب عنوانًا آخر.</p>';
-            return;
-          }
-          var book = E.parseText(text, {
-            title: root, author: 'من ويكي مصدر',
-            firstChapter: chapters ? 'مقدمة الكتاب' : 'بداية الكتاب'
-          });
-          var id = addBookToLibrary(book);
-          toast('أُضيف «' + root + '» إلى مكتبتك منضّدًا' +
-            (chapters ? ' بفصوله ' + E.toArabicDigits(chapters) : '') +
-            (capped ? ' — نُزّلت أول ٦٠٠ صفحة فرعية منه' : ''));
-          openBook(id);
+          /* تنظيف الويكي صفحة صفحة بنبضات متنازلة لا كتلة واحدة */
+          (function cleanStep() {
+            if (job.cancelled) { finishDlCancel(job); return; }
+            var t0 = Date.now();
+            while (idx < ordered.length && Date.now() - t0 < 30) {
+              var t = ordered[idx++];
+              var clean = cleanWikitext(raws[t] || '');
+              delete raws[t];
+              if (!clean) continue;
+              chapters++;
+              parts.push('## ' + t.slice(root.length + 1).replace(/\//g, ' — ') +
+                '\n\n' + clean);
+            }
+            setDlLabel(job, 'جارٍ تنظيف صفحات الكتاب وتنضيدها: ' +
+              E.toArabicDigits(idx) + ' من ' +
+              E.toArabicDigits(ordered.length) + '…',
+              ordered.length ? 80 + Math.round(9 * idx / ordered.length) : 89);
+            if (idx < ordered.length) { setTimeout(cleanStep, 0); return; }
+            var text = parts.join('\n\n').trim();
+            parts = null;
+            if (!text) {
+              var wasBg = job.background, wasSheet = job.sheetOpen;
+              if (wsDownloading === job) wsDownloading = null;
+              job.sheetOpen = false; job.background = false;
+              if (wasSheet) closeSheet();
+              $('wsResults').innerHTML = '<p class="note">لا متن في «' +
+                E.esc(root) + '» ولا في صفحاته الفرعية. جرّب عنوانًا آخر.</p>';
+              if (wasBg) showDlNotice('لا متن في «' + root + '»', false);
+              else hideDlBgBar();
+              return;
+            }
+            finishDownloadBook(job, text, 'من ويكي مصدر',
+              (chapters ? ' بفصوله ' + E.toArabicDigits(chapters) : '') +
+              (capped ? ' — نُزّلت أول ٦٠٠ صفحة فرعية منه' : ''),
+              chapters ? 'مقدمة الكتاب' : 'بداية الكتاب');
+          })();
         }
       });
     });
@@ -4248,13 +4445,21 @@
       toast('الرابط يجب أن يكون ملفًا خامًا من مستودع OpenITI'); return;
     }
     if (!title) { toast('اكتب عنوان الكتاب'); return; }
-    toast('جارٍ التنزيل والتنضيد…');
+    var job = newDlJob(title);
+    if (!job) return;
+    setDlLabel(job, 'جارٍ التنزيل والتنضيد…', 5);
     fetchText(url, function (ok, text) {
-      if (!ok || !text) { toast('تعذّر التنزيل من هذا الرابط'); return; }
-      var book = E.parseText(text, { title: title, author: 'من OpenITI' });
-      var id = addBookToLibrary(book);
-      toast('أُضيف «' + title + '» إلى مكتبتك منضّدًا');
-      openBook(id);
+      if (job.cancelled) { finishDlCancel(job); return; }
+      if (!ok || !text) {
+        var wasBg = job.background, wasSheet = job.sheetOpen;
+        if (wsDownloading === job) wsDownloading = null;
+        job.sheetOpen = false; job.background = false;
+        if (wasSheet) closeSheet();
+        if (wasBg) showDlNotice('تعذّر تنزيل «' + title + '» من هذا الرابط', false);
+        else { hideDlBgBar(); toast('تعذّر التنزيل من هذا الرابط'); }
+        return;
+      }
+      finishDownloadBook(job, text, 'من OpenITI', '');
     });
   };
 
