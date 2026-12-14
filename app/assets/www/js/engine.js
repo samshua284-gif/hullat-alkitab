@@ -193,8 +193,12 @@
       'padding:5mm 6mm 11mm !important;border-radius:0 !important'],
     ['body.writer h2.ch',
       'page-break-before:auto;break-before:auto;margin:0 0 .6rem'],
-    ['body.writer figure', 'margin:.6rem 0'],
-    ['body.writer figure img', 'max-height:52mm;object-fit:contain'],
+    ['body.writer figure', 'margin:.4rem 0'],
+    ['body.writer figure img', 'max-height:38mm;object-fit:contain'],
+    /* أبيات تعليق الصورة والشعر بتباعد أخف في الطباعة حتى لا
+       تدفع آخر الأبيات خارج الصفحة (1.48: آخر بيتين مقطوعان) */
+    ['body.writer figcaption', 'line-height:1.72'],
+    ['body.writer .verse', 'line-height:1.9'],
     ['body.writer .end', 'margin-top:.5rem;font-size:.85rem'],
     ['body.writer h2.ch .orn', 'font-size:.75rem;margin-top:0;line-height:1.3'],
     ['body.writer .pnum',
@@ -404,11 +408,19 @@
       ? html.replace('</head>', noDropCap + '</head>')
       : noDropCap + html;
     if (html.indexOf('writer-chapter') < 0) return html;
+    /* نسخة سبق حقنها (HTML محفوظ أعيد تصديره): لا حقن مكرر */
+    if (html.indexOf('data-printfit') >= 0 || html.indexOf('class="pfit"') >= 0)
+      return html;
     var fitRules = PRINT_RULES.map(function (r) {
       return r[0].split(',').map(function (sel) {
         return 'html.printfit ' + sel.trim();
       }).join(',') + '{' + r[1] + '}';
-    }).join('\n');
+    }).join('\n') +
+      /* عرض منطقة طباعة A5 نفسه (١٤٨ ناقص هامشين ١٦ = ١١٦مم):
+         القياس بعرض الشاشة أو WebView بعرض ١px كان يصغّر بقياس
+         خاطئ، فإذا اتسع التخطيط للطباعة كبرت الصورة وخرج آخر
+         بيتين عن الصفحة وقصّهما overflow (1.48، لقطتا Hilal) */
+      '\nhtml.printfit body{max-width:116mm;margin:0 auto}';
     /* كتاب منضّد قبل 1.30: متن صفحاته بلون قسمها صراحة في PDF،
        وتعليق الصورة كان بلون بني مضمّن فيغلبه الإرث القوي */
     var bodyRules = '\nsection.writer-chapter p,section.writer-chapter .verse,' +
@@ -423,10 +435,6 @@
       'if(fr){var nt=fr.querySelector(".note");if(nt)nt.remove();' +
       'var h1=fr.querySelector("h1"),kk=fr.querySelector(".kicker"),' +
       'au=fr.querySelector(".author"),orns=fr.querySelectorAll(".orn");' +
-      /* «العنوان» زيتونية فوق عنوان الكتاب مباشرة أعلى الغلاف
-         (1.31): غلاف 1.30 كانت فيه قبل العنوان فيدفعها نقل
-         العنوان لأول الغلاف تحت الزخرفة كما في لقطة Hilal،
-         فالترتيب يُفرض كاملًا: هي أولًا ثم العنوان بعدها */
       'var lb=fr.querySelector(".cover-label");' +
       'if(h1&&!lb){lb=document.createElement("div");' +
       'lb.className="cover-label";lb.textContent="العنوان";}' +
@@ -440,25 +448,39 @@
       'var n=document.createElement("div");n.className="pnum";' +
       'n.textContent=String(i+1).replace(/[0-9]/g,function(d){return "٠١٢٣٤٥٦٧٨٩"[+d];});' +
       'secs[i].appendChild(n);}}' +
+      /* الملاءمة (1.48): القياس بعرض الطباعة ١١٦مم حتمًا مهما كان
+         عرض الشاشة أو WebView الحفظ (١px)، وقيد ارتفاع الصورة يبقى
+         فلا تدفع الأبيات خارجًا، وهامش أمان ٣٪، وإعادة قياس عند
+         تحميل الصور والخطوط وتغيّر الحجم وقبل الطباعة — فلا بيت
+         يُقصّ بعد الحفظ في HTML أو PDF */
       'function fit(){document.documentElement.classList.add("printfit");' +
+      'var bw=document.body.style.width;document.body.style.width="116mm";' +
       'document.querySelectorAll(".cover,.toc,section.writer-chapter").forEach(function(el){' +
       'var wrap=el.querySelector(":scope > .pfit");' +
       'if(!wrap){wrap=document.createElement("div");wrap.className="pfit";' +
       'Array.prototype.slice.call(el.childNodes).forEach(function(nd){' +
       'if(!(nd.classList&&nd.classList.contains("pnum")))wrap.appendChild(nd);});' +
       'el.insertBefore(wrap,el.firstChild);}' +
-      'wrap.querySelectorAll("img").forEach(function(im){im.style.maxHeight="none";});' +
+      'wrap.querySelectorAll("img").forEach(function(im){im.style.maxHeight="38mm";' +
+      'if(!im.complete)im.addEventListener("load",fit);});' +
       'wrap.style.transform="none";' +
       'var cs=getComputedStyle(el);' +
-      'var availH=el.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-28;' +
-      'var availW=el.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);' +
-      'if(availH<=0||availW<=0||!wrap.scrollHeight)return;' +
-      'var s=Math.min(1,availH/wrap.scrollHeight,availW/wrap.scrollWidth);' +
+      'var availH=el.clientHeight-(parseFloat(cs.paddingTop)||0)-(parseFloat(cs.paddingBottom)||0)-34;' +
+      'var availW=el.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);' +
+      'var natH=Math.max(wrap.scrollHeight||0,wrap.offsetHeight||0);' +
+      'var natW=Math.max(wrap.scrollWidth||0,wrap.offsetWidth||0);' +
+      'if(availH<=0||availW<=0||!natH)return;' +
+      'var s=Math.min(1,availH/natH,availW/natW);if(s<1)s*=0.97;' +
       'wrap.style.transformOrigin="top center";' +
       'wrap.style.transform=s<1?"scale("+s+")":"";' +
-      'el.setAttribute("data-printfit",s);});}' +
+      'el.setAttribute("data-printfit",s);});' +
+      'document.body.style.width=bw;}' +
       'fit();window.addEventListener("load",fit);' +
-      'window.addEventListener("beforeprint",fit);})();<\/script>';
+      'window.addEventListener("resize",fit);' +
+      'window.addEventListener("beforeprint",fit);' +
+      'if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);' +
+      'if(window.requestAnimationFrame)requestAnimationFrame(function(){requestAnimationFrame(fit);});' +
+      '})();<\/script>';
     return String(html).replace('</body>', inject + '</body>');
   }
   function printBookHTML(book, theme) {

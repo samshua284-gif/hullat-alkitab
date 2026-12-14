@@ -227,7 +227,10 @@
           if (it.dataset.act === 'marks') openBookmarks(b, null);
           if (it.dataset.act === 'ocr') convertPdfToTypeset(b);
           if (it.dataset.act === 'share') withBookHtml(b.id, function (html) {
-            saveFile(b.title + '.html', 'text/html', textToBase64(html), true);
+            /* HTML المحفوظ لكاتب يخرج بسكربت ملاءمة صفحاته كـPDF،
+               فلا تُقصّ آخر أبياته عند فتحه خارج التطبيق (1.48) */
+            saveFile(b.title + '.html', 'text/html',
+              textToBase64(isWriterHtml(html) ? E.printFitHTML(html) : html), true);
           });
           if (it.dataset.act === 'del') confirmDeleteBook(b);
           if (it.dataset.act === 'reset') {
@@ -343,6 +346,16 @@
       /* كتاب HTML منضّد سلفًا: يُحفظ كما هو بعد نزع السكربتات */
       var doc = new DOMParser().parseFromString(data.text, 'text/html');
       doc.querySelectorAll('script,iframe,object,embed').forEach(function (el) { el.remove(); });
+      /* HTML محفوظ بملاءمة طباعة (1.48): أغلفة .pfit وقياسها عرض
+         حفظ فقط، تُفكّ عند الاستيراد فلا يصغّر الكتاب مرتين */
+      doc.documentElement.classList.remove('printfit');
+      doc.querySelectorAll('.pfit').forEach(function (pf) {
+        while (pf.firstChild) pf.parentNode.insertBefore(pf.firstChild, pf);
+        pf.remove();
+      });
+      doc.querySelectorAll('[data-printfit]').forEach(function (el) {
+        el.removeAttribute('data-printfit');
+      });
       var t = (doc.title || '').trim() || title;
       var html = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
       var hid = 'u' + Date.now().toString(36);
@@ -1512,6 +1525,9 @@
     });
     if (window.requestAnimationFrame) requestAnimationFrame(fitPagedPages);
     setTimeout(fitPagedPages, 350);
+    setTimeout(fitPagedPages, 900);
+    if (document.fonts && document.fonts.ready)
+      document.fonts.ready.then(fitPagedPages);
   }
   /* ملاءمة كل صفحة للشاشة: قياس المحتوى الطبيعي وتصغيره بلا قصّ
      حرف أو صورة حتى يدخل في منطقة المحتوى فوق رقم الصفحة */
@@ -1524,10 +1540,13 @@
       var availH = fit.clientHeight, availW = fit.clientWidth;
       if (!availH || !availW) return; /* لا تخطيط بعد (أو اختبار) */
       wrap.style.transform = 'none';
-      var naturalH = wrap.scrollHeight, naturalW = wrap.scrollWidth;
+      var naturalH = Math.max(wrap.scrollHeight || 0, wrap.offsetHeight || 0);
+      var naturalW = Math.max(wrap.scrollWidth || 0, wrap.offsetWidth || 0);
       var s = 1;
       if (naturalH > availH) s = Math.min(s, availH / naturalH);
       if (naturalW > availW) s = Math.min(s, availW / naturalW);
+      /* هامش أمان ١٪: قياس قبل استقرار خط/صورة لا يقصّ آخر بيت (1.48) */
+      if (s < 1) s *= 0.99;
       page.dataset.fit = s;
       wrap.style.transform = s < 1 ? 'scale(' + s + ')' : '';
     });
@@ -2338,7 +2357,8 @@
               var bytes = EP.buildEpub(domToBook(), settings.readTheme);
               saveFile(cur.title + '.epub', 'application/epub+zip', EP.toBase64(bytes), true);
             } else if (act === 'html') {
-              saveFile(cur.title + '.html', 'text/html', textToBase64(cur.html), true);
+              saveFile(cur.title + '.html', 'text/html',
+                textToBase64(isWriterBook() ? E.printFitHTML(cur.html) : cur.html), true);
             } else if (act === 'txt') {
               saveFile(cur.title + '.txt', 'text/plain', textToBase64(E.bookToText(domToBook())), true);
             }

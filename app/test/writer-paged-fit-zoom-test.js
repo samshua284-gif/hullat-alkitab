@@ -110,9 +110,9 @@ const dim = (el, prop, v) =>
   dim(wrap, 'scrollHeight', 1400);
   dim(pages[2].querySelector('.wpage-scale'), 'scrollHeight', 300);
   w.HullatApp.fitPagedPages();
-  ok(Math.abs(+p2.dataset.fit - 0.5) < 1e-9 &&
-     wrap.style.transform === 'scale(0.5)',
-     'المحتوى الكبير صُغّر قياسه للنصف ليدخل كله في الصفحة: ' + wrap.style.transform);
+  ok(+p2.dataset.fit <= 0.5 && +p2.dataset.fit > 0.49 &&
+     wrap.style.transform === 'scale(' + p2.dataset.fit + ')',
+     'المحتوى الكبير صُغّر ليدخل كله في الصفحة بهامش أمان ١٪ (1.48): ' + wrap.style.transform);
   ok(+pages[2].dataset.fit === 1 &&
      pages[2].querySelector('.wpage-scale').style.transform === '',
      'الصفحة القصيرة بحجمها الطبيعي بلا تصغير');

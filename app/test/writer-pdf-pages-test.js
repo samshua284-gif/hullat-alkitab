@@ -38,13 +38,13 @@ ok(html.includes('body.writer section.writer-chapter:last-of-type') &&
    html.includes('page-break-after:auto'), 'آخر صفحة بلا كسر بعدها فلا صفحة فارغة أخيرة');
 ok(/body\.writer h2\.ch\{page-break-before:auto/.test(html),
    'عنوان الصفحة لا يفرض كسرًا داخل قسمه فلا صفحة فارغة أولى');
-ok(html.includes('body.writer figure img') && html.includes('max-height:52mm'),
+ok(html.includes('body.writer figure img') && html.includes('max-height:38mm'),
    'الصورة الطولية مقيدة الارتفاع في الطباعة احتياطيًا');
 ok(html.includes('print-color-adjust:exact'), 'ألوان الخلفية تُطبع كما اختارها');
 ok(html.includes('html.printfit') && html.includes('data-printfit') &&
    html.includes('beforeprint'), 'سكربت ملاءمة يصغّر المحتوى الطويل حتى يدخل صفحته');
-ok(html.includes('im.style.maxHeight="none"'),
-   'الملاءمة ترفع قيد الصورة فتصغّر الصفحة كلها لا الصورة وحدها');
+ok(html.includes('im.style.maxHeight="38mm"') && !html.includes('maxHeight="none"'),
+   'قيد الصورة يبقى في الملاءمة فلا تدفع آخر الأبيات خارج الصفحة (1.48)');
 
 /* كتاب منضّد قبل 1.22: بلا body.writer ولا أرقام — يتصلح عند التصدير */
 const old = plain.replace('<body class="writer">', '<body>')
