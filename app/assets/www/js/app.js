@@ -2271,17 +2271,189 @@
   $('scrim').onclick = closeSheet;
 
   /* ---------- المرحلة الثانية: نص نظيف ---------- */
+  /* عيب 1.42 (لقطات Hilal، بحث «النحو»): البحث كان يعيد صفحات فرعية
+     قصيرة وفهارس، والضغط ينزّل تلك الصفحة وحدها، وتنظيف الويكي كان
+     يحذف كل قالب {{...}} ومنه قالب الأبيات الذي فيه متن القصيدة،
+     فخرج غلاف وفهرس «بداية الكتاب» بلا متن. الآن: النتائج تُجمَع تحت
+     كتابها الأم، والضغط ينزّل الكتاب كاملًا بصفحاته الفرعية كلها
+     فصولًا، والقوالب النصية (أبيات/شعر/اقتباس) يُحفظ متنها. */
+  var WS_DROP_TEMPLATES = ['ترويسة', 'معلومات كتاب', 'معلومات', 'رأس', 'تذييل',
+    'ملاحظات', 'مصادر', 'مراجع', 'قائمة مراجع', 'شريط بوابات', 'بوابة', 'توضيح',
+    'تنبيه', 'صيانة', 'تصنيف', 'مؤلف', 'كاتب', 'شاعر', 'صفحة مؤلف', 'بيانات',
+    'فهرس', 'محتويات', 'قائمة محتويات', 'تنقل', 'السابق', 'التالي', 'جزء',
+    'مجلد', 'رقم صفحة', 'رابط', 'روابط', 'خارجية', 'مقالة', 'تحويلة'];
+  var WS_POEM_TEMPLATES = ['أبيات', 'ابيات', 'شعر', 'قصيدة', 'قصيده', 'بيت',
+    'نظم', 'أبيات شعرية', 'شطر', 'موشح', 'زجل'];
+  var WS_KEEP_PARAMS = ['صدر', 'عجز', 'نص', 'محتوى', 'بيت', 'أبيات', 'شعر'];
+  function splitTemplateParams(s) {
+    var parts = [], depth = 0, cur = '';
+    for (var i = 0; i < s.length; i++) {
+      var two = s.substr(i, 2);
+      if (two === '[[' || two === '{{') { depth++; cur += two; i++; continue; }
+      if (two === ']]' || two === '}}') { depth = Math.max(0, depth - 1); cur += two; i++; continue; }
+      if (s[i] === '|' && depth === 0) { parts.push(cur); cur = ''; continue; }
+      cur += s[i];
+    }
+    parts.push(cur);
+    return parts;
+  }
+  function templateText(inner) {
+    var parts = splitTemplateParams(inner);
+    var name = (parts[0] || '').trim().replace(/^قالب\s*:\s*/, '');
+    var norm = name.replace(/\s+/g, ' ');
+    var i, kv, key, val;
+    for (i = 0; i < WS_DROP_TEMPLATES.length; i++)
+      if (norm === WS_DROP_TEMPLATES[i] || norm.indexOf(WS_DROP_TEMPLATES[i] + ' ') === 0)
+        return '';
+    var poem = WS_POEM_TEMPLATES.indexOf(norm) >= 0;
+    var kept = [];
+    for (i = 1; i < parts.length; i++) {
+      val = parts[i].trim();
+      kv = val.match(/^([^=|]{1,24})\s*=\s*([\s\S]*)$/);
+      if (kv && !/^\d+$/.test(kv[1].trim())) {
+        key = kv[1].trim();
+        if (WS_KEEP_PARAMS.indexOf(key) < 0) continue; /* بيانات وصفية لا متن */
+        val = kv[2].trim();
+      } else if (kv) val = kv[2].trim();
+      if (!val || !/[؀-ۿ]/.test(val)) continue;
+      if (/^(https?:)?\/\//.test(val) || /\.(jpg|png|gif|svg|ogg|mp3)$/i.test(val)) continue;
+      kept.push(val);
+    }
+    if (!kept.length) return '';
+    if (poem) {
+      return '\n' + kept.join('\n').split('\n').map(function (l) {
+        return l.trim().replace(/\s+\*\s+/g, ' *** ');
+      }).filter(Boolean).join('\n') + '\n';
+    }
+    /* قالب تنسيق/اقتباس: متنُه أطول معاملاته، والباقي نسبة أو مصدر */
+    kept.sort(function (a, b) { return b.length - a.length; });
+    return kept[0];
+  }
   function cleanWikitext(t) {
-    return t
+    var s = String(t || '');
+    s = s.replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<ref[^>]*\/>/g, '')
+      .replace(/<ref[^>]*>[\s\S]*?<\/ref>/g, '')
+      .replace(/<references[^>]*\/>/g, '')
+      .replace(/<poem[^>]*>([\s\S]*?)<\/poem>/g, function (m, inner) {
+        return '\n' + inner.split('\n').map(function (l) {
+          return l.trim().replace(/\s+\*\s+/g, ' *** ');
+        }).filter(Boolean).join('\n') + '\n';
+      })
+      .replace(/<br\s*\/?>/g, '\n');
+    /* القوالب من الداخل إلى الخارج حتى لا يضيع متن قالب متداخل */
+    for (var pass = 0; pass < 24; pass++) {
+      var next = s.replace(/\{\{([^{}]*)\}\}/g, function (m, inner) {
+        return templateText(inner);
+      });
+      if (next === s) break;
+      s = next;
+    }
+    s = s.replace(/\{\{[\s\S]*?\}\}/g, '')
+      /* جداول: تُحذف علاماتها ويبقى نص خلاياها */
+      .replace(/^\{\|.*$/gm, '').replace(/^\|\}.*$/gm, '')
+      .replace(/^\|-.*$/gm, '')
+      .replace(/^[|!]\s*/gm, '')
+      .replace(/\|\|/g, '\n').replace(/!!/g, '\n')
       .replace(/__[^_\s]+__/g, '')
-      .replace(/\{\{[^}]*\}\}/g, '')
+      .replace(/\[\[\s*(?:تصنيف|ملف|صورة|Category|File|Image)\s*:[^\]]*\]\]/gi, '')
       .replace(/\[\[(?:[^|\]]*\|)?([^\]]*)\]\]/g, '$1')
       .replace(/\[https?:\/\/\S+\s*([^\]]*)\]/g, '$1')
       .replace(/'{2,}/g, '')
       .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
       .replace(/^==+\s*(.+?)\s*==+$/gm, '## $1')
-      .replace(/^\*+\s*/gm, '')
+      .replace(/^\*+\s+/gm, '')
+      .replace(/^#+\s+/gm, '')
+      .replace(/[ \t]+\n/g, '\n')
       .replace(/\n{3,}/g, '\n\n');
+    return s.trim();
+  }
+  /* روابط الصفحات الفرعية في صفحة الكتاب الأم بترتيب فهرسه */
+  function subpageLinks(raw, root) {
+    var out = [], seen = {}, re = /\[\[\s*([^\]|#]+)/g, m;
+    while ((m = re.exec(String(raw || '')))) {
+      var title = m[1].trim().replace(/_/g, ' ');
+      if (title.indexOf(root + '/') === 0 && !seen[title]) {
+        seen[title] = 1; out.push(title);
+      }
+    }
+    return out;
+  }
+  /* تجميع نتائج البحث تحت الكتاب الأم: الصفحة الفرعية لا تُعرض وحدها
+     قصيرةً، بل كتابها كاملًا أولًا بمجموع صفحاته الظاهرة وكلماتها */
+  function groupWikisourceHits(hits, q) {
+    var groups = {}, order = [];
+    hits.forEach(function (h) {
+      var root = String(h.title).split('/')[0].trim();
+      if (!groups[root]) {
+        groups[root] = { root: root, hits: [], words: 0, rootHit: false };
+        order.push(groups[root]);
+      }
+      groups[root].hits.push(h);
+      groups[root].words += +h.wordcount || 0;
+      if (h.title === root) groups[root].rootHit = true;
+    });
+    function rank(g) {
+      if (g.root === q) return 0;
+      if (g.root.indexOf(q) === 0) return 1;
+      if (g.root.indexOf(q) >= 0) return 2;
+      return g.rootHit ? 3 : 4;
+    }
+    order.sort(function (a, b) {
+      return rank(a) - rank(b) || b.words - a.words;
+    });
+    return order;
+  }
+  function wsApi(params) {
+    return 'https://ar.wikisource.org/w/api.php?format=json&formatversion=2&' + params;
+  }
+  function fetchJson(url, cb) {
+    fetchText(url, function (ok, text) {
+      if (!ok) { cb(null); return; }
+      try { cb(JSON.parse(text)); } catch (e) { cb(null); }
+    });
+  }
+  /* متن صفحات بأسمائها دفعة واحدة: خريطة اسم -> ويكي خام */
+  function fetchWikisourcePages(titles, cb) {
+    if (!titles.length) { cb({}); return; }
+    var url = wsApi('action=query&prop=revisions&rvprop=content&rvslots=main' +
+      '&redirects=1&titles=' + titles.map(encodeURIComponent).join('|'));
+    fetchJson(url, function (data) {
+      var map = {};
+      var pages = data && data.query && data.query.pages || [];
+      pages.forEach(function (p) {
+        var raw = p.revisions && p.revisions[0] && p.revisions[0].slots &&
+          p.revisions[0].slots.main && p.revisions[0].slots.main.content;
+        if (raw != null) map[p.title] = raw;
+      });
+      var redirs = data && data.query && data.query.redirects || [];
+      redirs.forEach(function (r) { if (map[r.to] != null) map[r.from] = map[r.to]; });
+      cb(map);
+    });
+  }
+  /* كل الصفحات الفرعية تحت الكتاب الأم من واجهة ويكي مصدر */
+  function fetchSubpageTitles(root, cb) {
+    var titles = [], cont = '', rounds = 0;
+    (function next() {
+      var url = wsApi('action=query&list=allpages&apnamespace=0&aplimit=500' +
+        '&apprefix=' + encodeURIComponent(root + '/') +
+        (cont ? '&apcontinue=' + encodeURIComponent(cont) : ''));
+      fetchJson(url, function (data) {
+        var list = data && data.query && data.query.allpages || [];
+        list.forEach(function (p) { titles.push(p.title); });
+        cont = data && data.continue && data.continue.apcontinue || '';
+        if (cont && ++rounds < 4) next(); else cb(titles);
+      });
+    })();
+  }
+  function naturalTitleKey(t) {
+    return String(t).replace(/[٠-٩]/g, function (d) {
+      return '٠١٢٣٤٥٦٧٨٩'.indexOf(d);
+    }).replace(/\d+/g, function (n) {
+      return ('0000000000' + n).slice(-10);
+    });
   }
   function addBookToLibrary(book, existingId) {
     var html = E.renderBookHTML(book, settings.readTheme);
@@ -2303,40 +2475,116 @@
     var q = $('wsQuery').value.trim();
     if (!q) { toast('اكتب اسم الكتاب أولًا'); return; }
     $('wsResults').innerHTML = '<div class="spin">جارٍ البحث في ويكي مصدر…</div>';
-    var url = 'https://ar.wikisource.org/w/api.php?action=query&list=search&format=json&srlimit=20&srsearch=' + encodeURIComponent(q);
-    fetchText(url, function (ok, text) {
-      if (!ok) { $('wsResults').innerHTML = '<p class="note">تعذّر الاتصال. تحقق من الإنترنت وحاول مجددًا.</p>'; return; }
-      var data; try { data = JSON.parse(text); } catch (e) { data = null; }
+    var url = wsApi('action=query&list=search&srnamespace=0&srlimit=50' +
+      '&srprop=wordcount&srsearch=' + encodeURIComponent(q));
+    fetchJson(url, function (data) {
       var hits = data && data.query && data.query.search || [];
-      if (!hits.length) { $('wsResults').innerHTML = '<p class="note">لا نتائج. جرّب اسمًا آخر أو اسم المؤلف.</p>'; return; }
-      $('wsResults').innerHTML = hits.map(function (h, i) {
-        return '<div class="card result" data-i="' + i + '"><div class="t">' + E.esc(h.title) + '</div>' +
-          '<div class="d">' + E.toArabicDigits(h.wordcount) + ' كلمة — انقر للتنزيل والتنضيد</div></div>';
+      if (!hits.length) {
+        $('wsResults').innerHTML = '<p class="note">لا نتائج. جرّب اسمًا آخر أو اسم المؤلف.</p>';
+        return;
+      }
+      var groups = groupWikisourceHits(hits, q);
+      $('wsResults').innerHTML = groups.map(function (g, i) {
+        var sub = g.hits.filter(function (h) { return h.title !== g.root; }).length;
+        var desc;
+        if (sub && g.hits.length > 1)
+          desc = 'كتاب مقسّم صفحات — ظهرت ' + E.toArabicDigits(g.hits.length) +
+            ' من صفحاته في النتائج، مجموع كلماتها ' + E.toArabicDigits(g.words) +
+            ' — انقر لتنزيل الكتاب كاملًا بصفحاته كلها';
+        else if (sub)
+          desc = 'صفحة من هذا الكتاب — انقر لتنزيل الكتاب كاملًا بصفحاته كلها';
+        else
+          desc = E.toArabicDigits(g.words) + ' كلمة — انقر للتنزيل والتنضيد';
+        return '<div class="card result" data-i="' + i + '"><div class="t">' +
+          E.esc(g.root) + '</div><div class="d">' + desc + '</div></div>';
       }).join('');
       $('wsResults').querySelectorAll('.result').forEach(function (el) {
-        el.onclick = function () { downloadWikisource(hits[+el.dataset.i].title); };
+        el.onclick = function () { downloadWikisource(groups[+el.dataset.i].root); };
       });
     });
   };
-  function downloadWikisource(title) {
-    $('wsResults').innerHTML = '<div class="spin">جارٍ تنزيل «' + E.esc(title) + '» وتنضيده…</div>';
-    var url = 'https://ar.wikisource.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&format=json&formatversion=2&titles=' + encodeURIComponent(title);
-    fetchText(url, function (ok, text) {
-      if (!ok) { toast('تعذّر التنزيل'); return; }
-      var data; try { data = JSON.parse(text); } catch (e) { data = null; }
-      var page = data && data.query && data.query.pages && data.query.pages[0];
-      var raw = page && page.revisions && page.revisions[0] && page.revisions[0].slots.main.content;
-      if (!raw) { toast('لا نص في هذه الصفحة'); return; }
-      var clean = cleanWikitext(raw);
-      if (clean.trim().length < 400) {
-        toast('هذه الصفحة قصيرة؛ ربما الكتاب مقسّم أجزاء — ابحث عن جزئه الأول');
-      }
-      var book = E.parseText(clean, { title: title.replace(/\//g, ' — '), author: 'من ويكي مصدر' });
-      var id = addBookToLibrary(book);
-      toast('أُضيف «' + title + '» إلى مكتبتك منضّدًا');
-      openBook(id);
+  /* تنزيل الكتاب كاملًا: صفحته الأم وصفحاته الفرعية كلها فصولًا بترتيب
+     فهرسه، لا صفحة الفهرس وحدها فارغة؛ والقصير حقًا يُعرض متنه كاملًا */
+  function downloadWikisource(root) {
+    var box = $('wsResults');
+    function progress(msg) { box.innerHTML = '<div class="spin">' + msg + '</div>'; }
+    progress('جارٍ تنزيل «' + E.esc(root) + '» كاملًا…');
+    fetchWikisourcePages([root], function (rootMap) {
+      var rawRoot = rootMap[root] || '';
+      fetchSubpageTitles(root, function (subTitles) {
+        var seen = {}, ordered = [];
+        subpageLinks(rawRoot, root).forEach(function (t) {
+          if (!seen[t]) { seen[t] = 1; ordered.push(t); }
+        });
+        subTitles.slice().sort(function (a, b) {
+          var ka = naturalTitleKey(a), kb = naturalTitleKey(b);
+          return ka < kb ? -1 : ka > kb ? 1 : 0;
+        }).forEach(function (t) {
+          if (!seen[t]) { seen[t] = 1; ordered.push(t); }
+        });
+        var capped = ordered.length > 600;
+        if (capped) ordered = ordered.slice(0, 600);
+        var raws = {}, done = 0;
+        (function batch() {
+          if (done >= ordered.length) { assemble(); return; }
+          var slice = ordered.slice(done, done + 40);
+          progress('جارٍ تنزيل «' + E.esc(root) + '»: الصفحة ' +
+            E.toArabicDigits(Math.min(done + slice.length, ordered.length)) +
+            ' من ' + E.toArabicDigits(ordered.length) + '…');
+          fetchWikisourcePages(slice, function (map) {
+            Object.keys(map).forEach(function (k) { raws[k] = map[k]; });
+            done += slice.length;
+            batch();
+          });
+        })();
+        function assemble() {
+          var chapterNames = {};
+          ordered.forEach(function (t) {
+            chapterNames[t.slice(root.length + 1).replace(/\//g, ' — ')] = 1;
+            chapterNames[t.slice(root.length + 1).split('/').pop()] = 1;
+          });
+          /* متن الصفحة الأم إن كان متنًا لا فهرس روابط وحده */
+          var rootText = cleanWikitext(rawRoot).split('\n').filter(function (l) {
+            var t = l.trim().replace(/^##\s*/, '');
+            return t && t !== root && !chapterNames[t] &&
+              !/^(الفهرس|فهرس|المحتويات|محتويات الكتاب)$/.test(t);
+          }).join('\n').trim();
+          var parts = [], chapters = 0;
+          if (rootText.length >= 200 || (!ordered.length && rootText)) {
+            parts.push(rootText);
+          }
+          ordered.forEach(function (t) {
+            var clean = cleanWikitext(raws[t] || '');
+            if (!clean) return;
+            chapters++;
+            parts.push('## ' + t.slice(root.length + 1).replace(/\//g, ' — ') +
+              '\n\n' + clean);
+          });
+          var text = parts.join('\n\n').trim();
+          if (!text) {
+            box.innerHTML = '<p class="note">لا متن في «' + E.esc(root) +
+              '» ولا في صفحاته الفرعية. جرّب عنوانًا آخر.</p>';
+            return;
+          }
+          var book = E.parseText(text, {
+            title: root, author: 'من ويكي مصدر',
+            firstChapter: chapters ? 'مقدمة الكتاب' : 'بداية الكتاب'
+          });
+          var id = addBookToLibrary(book);
+          toast('أُضيف «' + root + '» إلى مكتبتك منضّدًا' +
+            (chapters ? ' بفصوله ' + E.toArabicDigits(chapters) : '') +
+            (capped ? ' — نُزّلت أول ٦٠٠ صفحة فرعية منه' : ''));
+          openBook(id);
+        }
+      });
     });
   }
+  window.HullatWikisource = {
+    cleanWikitext: cleanWikitext,
+    groupHits: groupWikisourceHits,
+    subpageLinks: subpageLinks
+  };
+
   $('openitiGo').onclick = function () {
     var url = $('openitiUrl').value.trim(), title = $('openitiTitle').value.trim();
     if (!/^https:\/\/raw\.githubusercontent\.com\/OpenITI\//.test(url)) {
