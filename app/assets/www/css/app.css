@@ -229,6 +229,10 @@ button:disabled{opacity:.45}
 #bookBody.paged .wpage.cur .wpage-fit{will-change:transform}
 /* غلاف الملاءمة: يُصغَّر قياسه حتى يدخل المحتوى كله في المنطقة */
 #bookBody.paged .wpage-scale{display:flow-root;transform-origin:top center}
+/* 1.71: كلمات الصفحة مكبّرة داخلها: ما فاض طولًا يُمرَّر عموديًا
+   داخل الصفحة نفسها، بلا إعادة تصفيح ولا خروج لصفحة أخرى */
+#bookBody.paged.fontzoom{touch-action:pan-y}
+#bookBody.paged .wpage-fit.fontzoom{overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch}
 #bookBody.paged .cover{min-height:calc(100% - 2rem)}
 /* دائرة بيضاء صغيرة حول رقم الصفحة بأمر Hilal (1.51) */
 #bookBody.paged .wpage-num{flex:none;margin-top:auto;align-self:center;width:1.9em;height:1.9em;line-height:1.9em;border-radius:50%;background:#ffffff;border:1px solid var(--gold);color:#3d2a17;text-align:center;font-size:.95em;position:relative;z-index:3;-webkit-user-select:none;user-select:none}

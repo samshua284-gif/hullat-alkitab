@@ -1,7 +1,6 @@
-/* اختبار 1.69 محدّث 1.70: تكبير صورة الصفحة أخفى الكلمات والأسطر
-   والفراغ لم يتماشَ معه، فقرصة المنضّد غير الكاتب تكبّر الكلمات
-   والخط وتعيد تدفقها وتصفيحها بموضعه؛ كتاب الكاتب يبقى تكبير
-   صفحته المتوازنة كالمستورد. */
+/* اختبار 1.69 محدّث 1.71: قرصة المنضّد غير الكاتب تكبّر كلمات
+   الصفحة نفسها داخلها بلا إعادة تصفيح ولا خروج لصفحة أخرى؛
+   كتاب الكاتب يبقى تكبير صفحته المتوازنة كالمستورد. */
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require(process.env.HOME + '/workspace/hullat-alkitab-app/deps/node_modules/jsdom');
@@ -75,15 +74,16 @@ function lift(w, body, x, y) {
 
   const anchor = page.querySelector('.wpage-scale').firstElementChild
     .textContent.replace(/\s+/g, ' ').trim().slice(0, 30);
-  /* قرصة ×٢: الكلمات والخط يكبران ويعيدان التدفق والتصفيح */
+  /* قرصة ×٢: كلمات الصفحة نفسها تكبر داخلها بلا تصفيح */
   pinch(w, body, 100, 200); lift(w, body, 295, 400);
   await sleep(30);
-  ok(paged().zoom === 1 &&
-     parseFloat(body.style.getPropertyValue('font-size')) === fontBefore * 2,
-     'قرصة كبّرت الكلمات والخط ×٢ بلا تكبير صورة الصفحة');
-  ok(paged().pages.length > pagesBefore,
-     'إعادة تصفيح بصفحات أكثر مالئة الفراغ: ' + pagesBefore +
-     ' ← ' + paged().pages.length);
+  ok(paged().zoom === 1 && paged().fontZoom === 2 &&
+     parseFloat(body.style.getPropertyValue('font-size')) === fontBefore &&
+     paged().pages[5].querySelector('.wpage-scale').style.fontSize ===
+       (fontBefore * 2) + 'px',
+     'قرصة كبّرت كلمات الصفحة ×٢ بلا تكبير صورة ولا خط عام');
+  ok(paged().pages.length === pagesBefore && paged().idx === 5,
+     'لا إعادة تصفيح ولا خروج لصفحة أخرى: ' + pagesBefore + ' صفحة كما هي');
   ok(paged().pages[paged().idx].textContent.replace(/\s+/g, ' ')
        .includes(anchor),
      'موضعه باقٍ: أول نص صفحته في الصفحة الحالية بعد التكبير');
@@ -91,13 +91,15 @@ function lift(w, body, x, y) {
        .style.transform.includes('scale(2)'),
      'لا تحويل بصري يخفي كلمات أو أسطر خارج الشاشة');
 
-  /* قرصة تصغير ترجع الخط والتصفيح، وموضعه باقٍ */
+  /* قرصة تصغير تعيدها طبيعية، وموضعه باقٍ */
   pinch(w, body, 200, 100); lift(w, body, 245, 400);
   await sleep(30);
-  ok(parseFloat(body.style.getPropertyValue('font-size')) === fontBefore &&
+  ok(paged().fontZoom === 1 && paged().idx === 5 &&
+     paged().pages.length === pagesBefore &&
+     parseFloat(body.style.getPropertyValue('font-size')) === fontBefore &&
      paged().pages[paged().idx].textContent.replace(/\s+/g, ' ')
        .includes(anchor),
-     'قرصة تصغير أعادت الخط وبقي موضعه بلا خروج لصفحة أخرى');
+     'قرصة تصغير أعادتها طبيعية وبقي موضعه بلا خروج لصفحة أخرى');
   ok(paged().pages[paged().idx].textContent.replace(/\s+/g, ' ')
        .includes(textBefore.slice(0, 30)),
      'نص الصفحة نفسه ظاهر بعد القرصات');

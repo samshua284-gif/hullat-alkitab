@@ -2160,18 +2160,63 @@
     var pct = $('fontPct');
     if (pct) pct.textContent = 'حجم الخط: ' + E.toArabicDigits(fontPercent()) + '٪';
     if (save) store.set('settings', settings);
-    /* 1.70: أثناء قرصة الخط لا ملاءمة تصغّر الصفحة رجوعًا،
-       فالكلمات تكبر وتعيد تدفقها مالئة العرض والفراغ */
     if (!noFit && typeof paged !== 'undefined' && paged) fitPagedPages();
     return settings.font;
   }
   var pinch = null, suppressClickUntil = 0, badgeTimer = null;
-  function showPinchBadge() {
+  function showPinchBadge(pct) {
     var badge = $('pinchBadge'); if (!badge) return;
-    badge.textContent = E.toArabicDigits(fontPercent()) + '٪';
+    badge.textContent = E.toArabicDigits(pct != null ? pct : fontPercent()) + '٪';
     badge.classList.add('on');
     clearTimeout(badgeTimer);
     badgeTimer = setTimeout(function () { badge.classList.remove('on'); }, 900);
+  }
+  /* 1.71: قرصة المنضّد غير الكاتب لا تعيد التصفيح أبدًا؛ إعادة
+     التصفيح في 1.70 أخرجت Hilal لصفحات أخرى بكلمات قليلة واختفت
+     كلمات. الآن القرصة تكبّر خط الصفحة الحالية وحدها وكلماتها
+     داخلها مالئة عرضها، وما فاض طولًا يُمرَّر عموديًا داخل
+     الصفحة، فلا تتغير الصفحة ولا عدد الصفحات ولا موضعه،
+     والتصغير يعيدها لحجمها الطبيعي فيعود التقليب الأفقي. خط
+     الإعدادات العام لا يمسّه التكبير المحلي هذا. */
+  function applyPageFontZoom(factor) {
+    if (typeof paged === 'undefined' || !paged || paged.writer) return 1;
+    factor = Math.min(3, Math.max(1, factor || 1));
+    paged.fontZoom = Math.round(factor * 1000) / 1000;
+    var page = paged.pages[paged.idx];
+    var fit = page && page.querySelector('.wpage-fit');
+    var scale = page && page.querySelector('.wpage-scale');
+    if (paged.fontZoom <= 1) {
+      paged.fontZoom = 1;
+      if (scale) { scale.style.fontSize = ''; }
+      if (fit) { fit.classList.remove('fontzoom'); fit.scrollTop = 0; }
+      $('bookBody').classList.remove('fontzoom');
+      paged.fontZoomPage = null;
+      fitPagedPage(page); /* ملاءمة الحجم الطبيعي تعود كما كانت */
+    } else {
+      paged.fontZoomPage = page;
+      if (scale) {
+        scale.style.transform = '';
+        scale.style.fontSize =
+          Math.round(settings.font * paged.fontZoom * 10) / 10 + 'px';
+      }
+      if (fit) { fit.style.transform = ''; fit.classList.add('fontzoom'); }
+      $('bookBody').classList.add('fontzoom');
+    }
+    showZoomChip('pagedZoomReset', paged.fontZoom);
+    return paged.fontZoom;
+  }
+  function clearPageFontZoom() {
+    if (typeof paged === 'undefined' || !paged) return;
+    var page = paged.fontZoomPage;
+    paged.fontZoom = 1; paged.fontZoomPage = null;
+    if (page) {
+      var fit = page.querySelector('.wpage-fit');
+      var scale = page.querySelector('.wpage-scale');
+      if (scale) scale.style.fontSize = '';
+      if (fit) { fit.classList.remove('fontzoom'); fit.scrollTop = 0; }
+      fitPagedPage(page);
+    }
+    $('bookBody').classList.remove('fontzoom');
   }
   function touchDist(t) {
     var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
@@ -2194,21 +2239,16 @@
         pagedSwipe = null;
         layoutPaged();
       }
-      /* 1.70: ملاحظة Hilal بعد 1.69: تكبير صورة الصفحة بتحويل
-         بصري يخفي الكلمات والأسطر خارج الشاشة، والفراغ الكبير
-         في الصفحة لا يتماشى مع التكبير؛ الحل عنده تكبير الكلمات
-         لتملأ الفراغ. فقرصة المنضّد غير الكاتب تكبّر الخط نفسه:
-         الكلمات تعيد تدفقها مالئة عرض الصفحة وفراغها، وعند رفع
-         الإصبع إعادة تصفيح بقياس الخط الجديد مع بقاء موضعه
-         بمرساة أول نص صفحته، فلا كلمة تُخفى ولا خروج لصفحة أخرى.
+      /* 1.71: قرصة المنضّد غير الكاتب تكبّر كلمات الصفحة الحالية
+         وحدها داخلها بلا إعادة تصفيح (انظر applyPageFontZoom).
          كتاب الكاتب صفحاته كما كتبها متوازنة (شعرها صفحة واحدة
          1.58) فقرصته تبقى تكبير صفحته كالمستورد */
       if (typeof paged !== 'undefined' && paged && !paged.writer) {
-        pinch = { dist: touchDist(ev.touches), font: settings.font,
-                  reflow: true };
+        pinch = { dist: touchDist(ev.touches),
+                  fontZoom: paged.fontZoom || 1, inpage: true };
         touchStart = null;
         if (ev.cancelable) ev.preventDefault();
-        showPinchBadge();
+        showPinchBadge(Math.round((paged.fontZoom || 1) * 100));
         return;
       }
       if (typeof paged !== 'undefined' && paged) {
@@ -2255,19 +2295,14 @@
         clampPagedPan();
         applyPagedZoom();
         showPagedZoomBadge();
+      } else if (pinch.inpage) {
+        /* 1.71: كلمات أكبر داخل الصفحة نفسها مالئة عرضها، وما
+           فاض طولًا يُمرَّر عموديًا داخلها؛ لا تصفيح ولا صفحة
+           أخرى ولا كلمة تختفي */
+        var fz = applyPageFontZoom(pinch.fontZoom * d / pinch.dist);
+        showPinchBadge(Math.round(fz * 100));
       } else {
-        /* 1.70: خط أكبر بلا ملاءمة تصغّره، وأي تحويل ملاءمة سابق
-           على الصفحة الحالية يُرفع فتظهر الكلمات بحجمها الجديد
-           مالئة العرض، وما فاض عن أسفلها ينتقل لصفحات تالية عند
-           إعادة التصفيح برفع الإصبع لا يضيع */
         applyFontSize(pinch.font * d / pinch.dist, false, true);
-        if (pinch.reflow && typeof paged !== 'undefined' && paged) {
-          var curPage = paged.pages[paged.idx];
-          var scaleEl = curPage && curPage.querySelector('.wpage-scale');
-          if (scaleEl) scaleEl.style.transform = '';
-          var fitEl2 = curPage && curPage.querySelector('.wpage-fit');
-          if (fitEl2) fitEl2.style.transform = '';
-        }
         showPinchBadge();
       }
     }
@@ -2275,7 +2310,7 @@
   function endTouch(ev) {
     if (pinch && (!ev.touches || ev.touches.length < 2)) {
       var wasPaged = pinch.pagedZoom != null;
-      var font0 = pinch.font;
+      var wasInpage = !!pinch.inpage;
       pinch = null;
       if (wasPaged && typeof paged !== 'undefined' && paged) {
         if (paged.zoom > 0.95 && paged.zoom < 1.05) resetPagedZoom();
@@ -2288,15 +2323,17 @@
             dragging: false, dir: 0, dx: 0, pan: true,
             tx: paged.tx, ty: paged.ty, overX: 0,
             pts: [{ x: ev.touches[0].clientX, t: ev.timeStamp || Date.now() }] };
+      } else if (wasInpage) {
+        /* 1.71: رفع الإصبع لا يعيد تصفيحًا أبدًا؛ قريب من الطبيعي
+           يعود طبيعيًا فيعود التقليب الأفقي، والمكبّر يبقى في
+           صفحته يُمرَّر عموديًا حتى يصغّره أو يضغط الحجم الطبيعي */
+        if (typeof paged !== 'undefined' && paged &&
+            (paged.fontZoom || 1) < 1.05) applyPageFontZoom(1);
+        showPinchBadge(Math.round(
+          ((typeof paged !== 'undefined' && paged && paged.fontZoom) || 1) * 100));
       } else {
         applyFontSize(settings.font, true);
         showPinchBadge();
-        /* خط أكبر/أصغر في كتاب منضّد: إعادة تصفيح بقياسه الجديد
-           مع بقاء موضعه، لا تصغير الصفحة رجوعًا (1.53) */
-        /* 1.68: خط لم يتغير لا إعادة تصفيح فلا قفز صفحة */
-        if (settings.font !== font0 &&
-            typeof paged !== 'undefined' && paged && !paged.writer)
-          setupPagedReader(true);
       }
       suppressClickUntil = Date.now() + 400;
       return;
@@ -2663,6 +2700,7 @@
     }
     paged = null;
     $('bookBody').classList.remove('paged');
+    $('bookBody').classList.remove('fontzoom');
     $('view-reader').classList.remove('paged');
     applyPagedZoom();
     var body = $('bookBody');
@@ -2736,6 +2774,7 @@
     $('view-reader').classList.add('paged');
     paged = { pages: pages, idx: 0, animating: false, neighbor: null,
               zoom: 1, tx: 0, ty: 0, writer: writer,
+              fontZoom: 1, fontZoomPage: null,
               virtual: !writer && pages.length > 60,
               estimate: estimateOnly,
               bookId: cur ? cur.id : null };
@@ -2779,6 +2818,14 @@
      حرف أو صورة حتى يدخل في منطقة المحتوى فوق رقم الصفحة */
   function fitPagedPage(page) {
     if (!page) return;
+    /* 1.71: صفحة مكبّرة الكلمات لا ملاءمة تصغّرها رجوعًا؛
+       كلماتها بحجمها الجديد وما فاض يُمرَّر عموديًا داخلها */
+    if (paged && !paged.writer && (paged.fontZoom || 1) > 1 &&
+        paged.fontZoomPage === page) {
+      var sc0 = page.querySelector('.wpage-scale');
+      if (sc0) sc0.style.transform = '';
+      return;
+    }
     var fit = page.querySelector('.wpage-fit');
     var wrap = page.querySelector('.wpage-scale');
     if (!fit || !wrap) return;
@@ -2847,14 +2894,18 @@
     paged.zoomPage = page;
     clampPagedPan();
     var fit = page && page.querySelector('.wpage-fit');
-    if (fit) fit.style.transform = paged.zoom !== 1
-      ? 'translate(' + paged.tx + 'px,' + paged.ty + 'px) scale(' + paged.zoom + ')'
-      : '';
-    showZoomChip('pagedZoomReset', paged.zoom);
+    if (fit && !(paged.fontZoom > 1 && paged.fontZoomPage === page))
+      fit.style.transform = paged.zoom !== 1
+        ? 'translate(' + paged.tx + 'px,' + paged.ty + 'px) scale(' + paged.zoom + ')'
+        : '';
+    /* زر الحجم الطبيعي يخدم تكبير الكلمات داخل الصفحة أيضًا */
+    showZoomChip('pagedZoomReset',
+      (paged.fontZoom || 1) > 1 ? paged.fontZoom : paged.zoom);
   }
   function resetPagedZoom() {
     if (!paged) return;
     paged.zoom = 1; paged.tx = 0; paged.ty = 0;
+    clearPageFontZoom();
     applyPagedZoom();
   }
   function showPagedZoomBadge() {
@@ -2968,8 +3019,11 @@
        معطّلًا بشرط !editing فتجمّدت الصفحة لا يمين ولا يسار ما دام
        التصحيح مفتوحًا (لقطة Hilal). نقرة الفقرة تصححها والتمريرة
        تقلّب، وكتم النقرة بعد السحب يمنع فتح ورقة التصحيح خطأً */
+    /* 1.71: مكبّرة الكلمات: السحب تمرير عمودي داخل الصفحة
+       نفسها لا تقليب أفقي؛ التقليب عند الحجم الطبيعي كما كان */
     pagedSwipe = (paged && currentView === 'reader' &&
-      ev.touches && ev.touches.length === 1 && !paged.animating)
+      ev.touches && ev.touches.length === 1 && !paged.animating &&
+      !((paged.fontZoom || 1) > 1))
       ? { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX,
           y: ev.touches[0].clientY, dragging: false, dir: 0, dx: 0,
           /* مكبّرة: السحب يحرّك الصفحة، وطبيعية أو مصغّرة: يقلّبها */

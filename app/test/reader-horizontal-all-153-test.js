@@ -152,11 +152,12 @@ function swipe(w, el, dx) {
   const pagesBefore = paged().pages.length;
   pinchEv('touchstart', 100); pinchEv('touchmove', 150);
   pinchEv('touchend', 0); await sleep(30);
-  /* 1.70: القرصة تكبّر الكلمات والخط وتعيد التصفيح بموضعه */
-  ok(paged().zoom === 1 && paged().pages.length > pagesBefore &&
-     parseFloat(body.style.getPropertyValue('font-size')) === 30,
-     'القرصة كبّرت الخط وأعادت التصفيح بصفحات أكثر: ' + pagesBefore +
-     ' ← ' + paged().pages.length);
+  /* 1.71: القرصة تكبّر كلمات الصفحة نفسها بلا إعادة تصفيح */
+  ok(paged().zoom === 1 && paged().fontZoom === 1.5 &&
+     paged().pages.length === pagesBefore &&
+     parseFloat(body.style.getPropertyValue('font-size')) !== 30,
+     'القرصة كبّرت كلمات الصفحة داخلها وعدد الصفحات كما هو: ' +
+     pagesBefore);
   pinchEv('touchstart', 150); pinchEv('touchmove', 100);
   pinchEv('touchend', 0); await sleep(30);
 

@@ -1,8 +1,7 @@
-/* اختبار 1.70: ملاحظة Hilal بلقطتين — بعد التكبير صورة الصفحة
-   وحدها تكبر فتخفي الكلمات والأسطر، والفراغ الكبير في الصفحة
-   (نصفها فارغ) لا يتماشى مع التكبير؛ الحل عنده تكبير الكلمات
-   لتملأ الفراغ. الآن قرصة المنضّد تكبّر الخط وتعيد تدفق الكلمات
-   مالئة عرض الصفحة وفراغها ثم إعادة تصفيح بموضعه، والتصغير يعيدها. */
+/* اختبار 1.70 محدّث 1.71: إعادة التصفيح عند القرصة أخرجت Hilal
+   لصفحات أخرى بكلمات قليلة، فأُلغيت نهائيًا؛ القرصة تكبّر كلمات
+   الصفحة نفسها داخلها مالئة عرضها وفراغها، وما فاض يُمرَّر
+   عموديًا داخلها، والتصغير يعيدها بلا تغيير الصفحة ولا عددها. */
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require(process.env.HOME + '/workspace/hullat-alkitab-app/deps/node_modules/jsdom');
@@ -84,11 +83,12 @@ function pinch(w, body, a, b) {
   /* قرصة تكبير ١٠٠ ← ١٤٠: الكلمات تكبر وتملأ الفراغ */
   pinch(w, body, 100, 140);
   await sleep(50);
-  ok(fontPx() === 28 && paged().zoom === 1,
-     'القرصة كبّرت الكلمات والخط إلى ١٤٠٪ بلا تكبير صورة الصفحة');
-  ok(paged().pages.length > pagesBefore,
-     'النص أعاد تدفقه وتصفيحه مالئًا الصفحات: ' + pagesBefore +
-     ' ← ' + paged().pages.length);
+  ok(paged().fontZoom === 1.4 && fontPx() === 20 && paged().zoom === 1 &&
+     paged().pages[paged().idx].querySelector('.wpage-scale')
+       .style.fontSize === '28px',
+     'القرصة كبّرت كلمات الصفحة إلى ١٤٠٪ بلا تكبير صورة ولا خط عام');
+  ok(paged().pages.length === pagesBefore && paged().idx === halfIdx,
+     'لا إعادة تصفيح: عدد الصفحات وموضعه كما هي: ' + pagesBefore);
   ok(paged().pages[paged().idx].textContent.replace(/\s+/g, ' ')
        .includes(anchor),
      'موضعه باقٍ في أول نص صفحته بعد التكبير');
@@ -101,17 +101,19 @@ function pinch(w, body, a, b) {
   /* قرصة ثانية أكبر ثم تصغير يعيدها، والموضع والنص باقيان */
   pinch(w, body, 100, 150);
   await sleep(50);
-  ok(fontPx() === 42 &&
+  ok(paged().fontZoom === 2.1 && paged().idx === halfIdx &&
+     paged().pages.length === pagesBefore &&
      paged().pages[paged().idx].textContent.replace(/\s+/g, ' ')
        .includes(anchor),
-     'قرصة ثانية كبّرت الخط إلى ٢١٠٪ وبقي موضعه');
+     'قرصة ثانية كبّرت الكلمات إلى ٢١٠٪ وبقي في صفحته');
   pinch(w, body, 210, 100);
   await sleep(50);
-  ok(fontPx() === 20 &&
+  ok(fontPx() === 20 && paged().fontZoom === 1 && paged().idx === halfIdx &&
+     paged().pages.length === pagesBefore &&
      paged().pages[paged().idx].textContent.replace(/\s+/g, ' ')
        .includes(anchor) &&
      (markers().match(/كلمة\d+/g) || []).length === countBefore,
-     'قرصة تصغير أعادت الخط والتصفيح وبقي موضعه ونصه كاملًا');
+     'قرصة تصغير أعادتها طبيعية وبقي موضعه ونصه كاملًا');
 
   console.log(fail ? ('FAILURES: ' + fail) : 'ALL PASS');
   process.exit(fail ? 1 : 0);
