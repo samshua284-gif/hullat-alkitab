@@ -2019,7 +2019,14 @@
         n.textContent = E.toArabicDigits(pageUnits.hasCover ? i : i + 1);
         page.appendChild(n);
       }
-      frag.appendChild(page);
+      /* 1.62: كتاب صفحاته كثيرة (محوّل ٦٣ صفحة صار ١٩١ صفحة شاشة)
+         لا تُركَّب صفحاته كلها في DOM دفعة واحدة عند الفتح ثم
+         تُفصل نافذتها، فتركيبها كلها تخطيط ورسم على هاتف ضعيف؛
+         نافذة البداية وحدها تُركَّب وبقيتها عناصر في الذاكرة
+         تُركَّب عند الاقتراب كما في attachPagedWindow */
+      if (writer || pageUnits.length <= 60 ||
+          i <= 2 || i === pageUnits.length - 1)
+        frag.appendChild(page);
       return page;
     });
     body.appendChild(frag);
@@ -2139,7 +2146,7 @@
       });
     });
     if (writer) splitLongWriterDom(body);
-    var pageUnits;
+    var pageUnits, estimateOnly = false;
     if (writer) {
       pageUnits = Array.prototype.slice.call(body.children)
         .filter(function (el) { return el.tagName !== 'STYLE'; })
@@ -2147,8 +2154,15 @@
     } else {
       var av = pagedAvail();
       av.cache = new Map();
-      /* كتاب كبير: تقدير بلا قراءات تخطيط (1.54) */
-      av.estimateOnly = body.querySelectorAll('*').length > 600;
+      /* كتاب كبير: تقدير بلا قراءات تخطيط (1.54). 1.62: الكتاب
+         المحوّل من كتاب مصوّر (٦٣ صفحة، عناصره بضع مئات) كان تحت
+         عتبة ٦٠٠ فقيست كل فقرة بتخطيط فعلي متداخلًا مع حذف
+         الحاويات، فأعاد المتصفح تخطيط الكتاب كله مئات المرات
+         وعلّق التطبيق عند الضغط عليه في مكتبتي (لقطة Hilal).
+         التقدير من طول النص أثبت خفته في الكتب الكبيرة وملاءمة
+         الصفحة عند ظهورها تصغّر أي فائض، فعتبته الآن ١٥٠ عنصرًا */
+      estimateOnly = av.estimateOnly =
+        body.querySelectorAll('*').length > 150;
       pageUnits = packUnits(collectUnits(body, av), av);
     }
     if (!pageUnits.length) return;
@@ -2160,6 +2174,7 @@
     paged = { pages: pages, idx: 0, animating: false, neighbor: null,
               zoom: 1, tx: 0, ty: 0, writer: writer,
               virtual: !writer && pages.length > 60,
+              estimate: estimateOnly,
               bookId: cur ? cur.id : null };
     /* قياس الشاشة وقت التصفيح: به يميّز resize التدوير من أشرطة
        النظام (1.55)، ولا يطلق أول resize تصفيحًا ثانيًا */
@@ -2174,7 +2189,7 @@
     body.querySelectorAll('.wpage img').forEach(function (img) {
       if (!img.complete) img.addEventListener('load', function () {
         /* كتاب كبير: لا إعادة تصفيح كاملة لكل صورة (1.54) */
-        if (writer || !paged || paged.pages.length > 60) fitPagedPages();
+        if (writer || !paged || paged.pages.length > 60 || paged.estimate) fitPagedPages();
         else setupPagedReader(true);
       });
     });
@@ -2184,7 +2199,7 @@
     if (document.fonts && document.fonts.ready)
       document.fonts.ready.then(function () {
         /* كتاب كبير: جاهزية الخط لا تعيد تصفيحه كله (1.54) */
-        if (writer || !paged || paged.pages.length > 60) fitPagedPages();
+        if (writer || !paged || paged.pages.length > 60 || paged.estimate) fitPagedPages();
         else setupPagedReader(true);
       });
   }
