@@ -3423,12 +3423,12 @@
   $('rNight').onclick = toggleReaderNight;
   $('rBW').onclick = toggleReaderBW;
 
-  /* ---------- 1.76: المعجم العربي دون اتصال ----------
-     معانٍ موجزة من ويكاموس العربي (CC BY-SA) ومواد جذور من
-     لسان العرب لابن منظور عبر OpenITI (CC BY-NC-SA)؛ المعجم
-     الوسيط لا نسخة مفتوحة مشروعة منه فلم يُستخدم. يُحمَّل
-     ملف المعجم عند أول استعمال وحده فلا يثقل فتح التطبيق،
-     وما لا يجده يقوله صراحة بلا اختراع معنى */
+  /* ---------- 1.76-1.77: المعجم العربي دون اتصال ----------
+     ويكاموس العربي (CC BY-SA)، ولسان العرب وتاج العروس
+     للزبيدي والمحيط في اللغة للصاحب بن عباد عبر OpenITI
+     (CC BY-NC-SA)؛ الوسيط والغني لا نسخة مفتوحة مشروعة
+     منهما فلم يُستخدما. يُحمَّل عند أول استعمال وحده فلا
+     يثقل فتح التطبيق، وما لا يجده يقوله صراحة بلا اختراع */
   var lexMode = false, lexLoading = false;
   function lexNorm(s) {
     return String(s || '').replace(/[\u064b-\u065f\u0670\u0640]/g, '')
@@ -3475,14 +3475,23 @@
   }
   function lexLookup(word) {
     if (!window.HULLAT_LEX) return null;
-    var cands = lexCandidates(word), i, c;
+    var cands = lexCandidates(word), i, c, entries;
     for (i = 0; i < cands.length; i++) {
-      c = cands[i];
+      c = cands[i]; entries = [];
       if (window.HULLAT_LEX.w[c])
-        return { word: word, found: c, entries: window.HULLAT_LEX.w[c], source: 'ويكاموس العربي' };
+        window.HULLAT_LEX.w[c].forEach(function (e) {
+          entries.push([e[0], e[1], 'ويكاموس العربي']);
+        });
       if (window.HULLAT_LEX.r[c])
-        return { word: word, found: c, root: c, entries: [[c, window.HULLAT_LEX.r[c]]],
-                 source: 'لسان العرب — مادة الجذر «' + c + '»' };
+        entries.push([c, window.HULLAT_LEX.r[c],
+          'لسان العرب — مادة الجذر «' + c + '»']);
+      if (window.HULLAT_LEX.t && window.HULLAT_LEX.t[c])
+        entries.push([c, window.HULLAT_LEX.t[c],
+          'تاج العروس — مادة الجذر «' + c + '»']);
+      if (window.HULLAT_LEX.m && window.HULLAT_LEX.m[c])
+        entries.push([c, window.HULLAT_LEX.m[c], 'المحيط في اللغة']);
+      if (entries.length)
+        return { word: word, found: c, entries: entries, source: '' };
     }
     return { word: word, found: null, entries: [], source: '' };
   }
@@ -3492,15 +3501,16 @@
     lexLoading = true;
     toast('جارٍ فتح المعجم…');
     setTimeout(function () {
-      /* المعجم أربعة أجزاء تُقرأ تباعًا وتُدمج */
+      /* المعجم ثمانية أجزاء تُقرأ تباعًا وتُدمج */
       window.HULLAT_LEX_PARTS = [];
       var part = 0;
       (function next() {
         part++;
-        if (part > 4) {
-          var merged = { w: {}, r: {} };
+        if (part > 8) {
+          var merged = { w: {}, r: {}, t: {}, m: {} };
           window.HULLAT_LEX_PARTS.forEach(function (p) {
             Object.assign(merged.w, p.w); Object.assign(merged.r, p.r);
+            Object.assign(merged.t, p.t || {}); Object.assign(merged.m, p.m || {});
           });
           if (Object.keys(merged.w).length) window.HULLAT_LEX = merged;
           lexLoading = false;
@@ -3523,10 +3533,11 @@
         html += '<p>ابحث يدويًا، أو أغلق هذه الورقة واضغط أي كلمة في الصفحة فيظهر معناها.</p>';
       } else if (r && r.found) {
         r.entries.forEach(function (e) {
-          html += '<p style="margin:8px 0"><b>' + E.esc(e[0]) + '</b>: ' + E.esc(e[1]) + '</p>';
+          html += '<p style="margin:8px 0"><b>' + E.esc(e[0]) + '</b>: ' + E.esc(e[1]) +
+            '<br><span class="note" style="padding:0">المصدر: ' + E.esc(e[2] || r.source) + '</span></p>';
         });
-        html += '<p class="note" style="padding:0">المصدر: ' + E.esc(r.source) +
-          (r.found !== lexNorm(word) ? ' — وُجدت بصيغة «' + E.esc(r.found) + '»' : '') + '</p>';
+        if (r.found !== lexNorm(word))
+          html += '<p class="note" style="padding:0">وُجدت بصيغة «' + E.esc(r.found) + '»</p>';
       } else {
         html += '<p>لم أجد «' + E.esc(word) + '» في المعجم، ولا أخترع لها معنى. ' +
           'جرّب صيغة أخرى أو جذرها في البحث اليدوي.</p>';
@@ -3544,7 +3555,7 @@
       html += '<input type="text" id="dictQ" placeholder="ابحث يدويًا عن كلمة…" style="width:100%;margin:8px 0 0">' +
         '<div class="row" style="padding:0"><button class="btn" id="dictGo">ابحث في المعجم</button>' +
         '<button class="btn" id="lexModeBtn">' + (lexMode ? 'إيقاف ضغط الكلمات' : 'اضغط كلمة في الصفحة') + '</button></div>' +
-        '<p class="note" style="padding:0">المعجم داخل هاتفك دون اتصال: ويكاموس العربي ولسان العرب.</p>';
+        '<p class="note" style="padding:0">المعجم داخل هاتفك دون اتصال: ويكاموس العربي ولسان العرب وتاج العروس والمحيط في اللغة. معجم الغني لا نسخة مفتوحة مشروعة منه فلم يُضف.</p>';
       openSheet(html, function (sheet) {
         var go = function () {
           var q = sheet.querySelector('#dictQ').value.trim();
