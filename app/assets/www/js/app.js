@@ -1207,18 +1207,33 @@
       '#bookBody h2.toc-title,#bookBody .toc h2{margin:2.5rem 0 1rem;padding-top:2rem;' +
       'border-top:1px solid ' + t.gold + '}' +
       '#bookBody ul.toc,#bookBody .toc ol{padding:0;margin:0 0 2rem}' +
+      /* ترقيم فصول الفهرس (1.44): كل مدخل برقمه العربي قبله */
+      '#bookBody .toc ol{counter-reset:tocch}' +
+      '#bookBody .toc li{counter-increment:tocch}' +
+      '#bookBody .toc li::before{content:counter(tocch,arabic-indic) " ـ ";color:' + t.gold + ';font-weight:bold}' +
       '#bookBody .orn,#bookBody .num,#bookBody .kicker,#bookBody .cover-label{color:' + t.gold + ' !important}' +
       '#bookBody img{max-width:100%}' + writerOverride(t);
   }
   /* كتاب الكاتب في القارئ: لون صفحته وحجمها وخطها كما اختارها،
      لا يستبدلها قالب القراءة، ولا حرف أول مميز. الليلي والأبيض
      والأسود اختيار صريح منه فيبقيان قادرين على قلب الألوان */
+  /* كشف كتاب الكاتب بنيوي فقط (1.44): كان يبحث عن عبارة «من تأليف
+     الكاتب/الشاعر» في أي موضع من HTML، فكتاب تراثي منزّل من ويكي
+     مصدر وردت العبارة في متنه دخل نمط صفحات الكاتب، وكل فقرة طويلة
+     صارت صفحة تُصغَّر بملاءمة الشاشة فظهر عمودًا ضيقًا طويلًا بخط
+     صغير في وسط الشاشة وبلا أرقام صفحات (لقطتا Hilal). العلامات
+     البنيوية وحدها: body.writer أو قسم writer-chapter أو عبارة
+     الغلاف في عنصرها أو كلمة «العنوان» على غلاف الكاتب */
+  function isWriterHtml(html) {
+    var h = String(html || '');
+    return /<body[^>]*class="[^"]*\bwriter\b/.test(h) ||
+      /<section class="writer-chapter"/.test(h) ||
+      /<div class="kicker">من تأليف (الكاتب|الشاعر)<\/div>/.test(h) ||
+      /class="cover-label"/.test(h);
+  }
   function writerOverride(t) {
     if (!cur || !cur.html) return '';
-    var isWriter = cur.html.indexOf('writer-chapter') >= 0 ||
-      (cur.html.indexOf('من تأليف الكاتب') >= 0 ||
-      cur.html.indexOf('من تأليف الشاعر') >= 0);
-    if (!isWriter) return '';
+    if (!isWriterHtml(cur.html)) return '';
     var css = '#bookBody p.first::first-letter{font-size:inherit !important;' +
       'color:inherit !important;font-weight:inherit !important}' +
       /* «العنوان» أكبر قليلًا بأمر Hilal (1.34) نهارًا وليلًا */
@@ -1402,9 +1417,7 @@
      كل صفحة كتبها صفحة كتاب واحدة، ورقمها تحتها بهدوء. */
   var paged = null; // {pages:[el], idx, animating, neighbor, zoom, tx, ty}
   function isWriterBook() {
-    return !!(cur && cur.html && (cur.html.indexOf('writer-chapter') >= 0 ||
-      (cur.html.indexOf('من تأليف الكاتب') >= 0 ||
-      cur.html.indexOf('من تأليف الشاعر') >= 0)));
+    return !!(cur && isWriterHtml(cur.html));
   }
   function setupPagedReader() {
     paged = null;
@@ -1736,6 +1749,39 @@
   /* وجهة الخروج من القارئ (1.19): كتاب الكاتب المفتوح من التنضيد
      أو مسوداته يعود لقسم «اكتب كتابك»، وغيره للمكتبة كالمعتاد */
   var readerReturn = 'home';
+  /* أرقام الصفحات والفصول ظاهرة أثناء القراءة (1.44): كتاب التمرير
+     العمودي (منزّل أو تراثي) شارة هادئة أسفل الشاشة تقول صفحة كذا
+     من كذا (بشاشات القراءة) والفصل كذا من كذا، تتحدث مع التمرير
+     وتبقى ظاهرة ولو أُخفي الشريط العلوي. كتاب الكاتب أرقامه تحت
+     صفحاته فلا شارة تزاحمه */
+  function updateReaderPageBadge() {
+    var badge = $('readerPageBadge');
+    if (!badge) return;
+    if (currentView !== 'reader' || paged || !cur) {
+      badge.classList.remove('on'); return;
+    }
+    var vh = window.innerHeight || 700;
+    var totalH = Math.max(document.body.scrollHeight,
+      document.documentElement.scrollHeight, vh);
+    var pages = Math.max(1, Math.ceil(totalH / vh));
+    var page = Math.min(pages, Math.floor((window.scrollY || 0) / vh) + 1);
+    var heads = $('bookBody').querySelectorAll('h2.ch');
+    var text = 'صفحة ' + E.toArabicDigits(page) + ' من ' + E.toArabicDigits(pages);
+    if (heads.length) {
+      var idx = 0, y = (window.scrollY || 0) + vh * 0.4;
+      heads.forEach(function (h, i) {
+        var top = h.getBoundingClientRect().top + (window.scrollY || 0);
+        if (top <= y) idx = i + 1;
+      });
+      text += ' · الفصل ' + E.toArabicDigits(Math.max(1, idx)) +
+        ' من ' + E.toArabicDigits(heads.length);
+    }
+    badge.textContent = text;
+    badge.classList.add('on');
+  }
+  window.addEventListener('scroll', function () {
+    if (currentView === 'reader' && !paged) updateReaderPageBadge();
+  }, { passive: true });
   function openBook(id, opts) {
     var meta = allBooks().filter(function (b) { return b.id === id; })[0];
     if (!meta) return;
@@ -1754,6 +1800,8 @@
       show('reader');
       applyFontSize(settings.font, false);
       setupPagedReader(); /* كتاب الكاتب صفحات تُقلَّب، وغيره تمريره المعتاد */
+      updateReaderPageBadge();
+      setTimeout(updateReaderPageBadge, 120);
       measureRbar();
       bindReaderLinks();
       var p = progress[id];
@@ -1796,6 +1844,8 @@
   function closeReader() {
     saveProgress(); stopTts();
     paged = null;
+    var badge = $('readerPageBadge');
+    if (badge) badge.classList.remove('on');
     applyPagedZoom(); /* إخفاء زر الحجم الطبيعي خارج القارئ */
     $('bookBody').classList.remove('paged');
     $('view-reader').classList.remove('paged');
