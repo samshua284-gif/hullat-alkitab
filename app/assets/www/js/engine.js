@@ -617,9 +617,12 @@
   function splitLongBlock(block, attrs) {
     if (blockNatural(block, attrs) <= SPLIT_UNIT) return [block];
     var out = [], i;
-    /* أبيات: مجموعات أبيات متتابعة */
+    /* أبيات: صفحة الشعر وحدة متوازنة لا تُجزَّأ (1.58: تجزئة
+       أبيات «لاتتبع النفس» أخلّت بتوازنها)؛ التجزئة لقصيدة
+       أطول من حد معقول وحده */
     if (/^<div class="verse"/.test(block)) {
       var spans = block.match(/<span>[\s\S]*?<\/span>/g) || [];
+      if (spans.length <= 40) return [block];
       if (spans.length > 1) {
         var group = [], gh = 0;
         spans.forEach(function (sp) {
@@ -637,6 +640,10 @@
     /* صورة بتعليق طويل: الصورة مع أول التعليق، وبقيته أبياتًا */
     if (/^<figure/.test(block)) {
       var capM = block.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+      /* صورة بتعليق أبيات معقولة: تبقى مع أبياتها صفحة واحدة */
+      if (capM && stripTags(capM[1]).split('\n')
+          .filter(function (l) { return l.trim(); }).length <= 40)
+        return [block];
       if (capM) {
         var lines = stripTags(capM[1]).split('\n')
           .map(function (l) { return l.trim(); }).filter(Boolean);
@@ -717,6 +724,23 @@
         if (est.scale >= SPLIT_SCALE) return all;
         var blocks = topLevelBlocks(
           body.replace(/<div class="pnum">[\s\S]*?<\/div>/, ''));
+        /* 1.58: التوزيع للنص النثري الطويل وحده؛ صفحة شعر/أبيات
+           (أبيات أو صورة بتعليقها) بلا نثر طويل تبقى صفحة واحدة
+           كاملة متوازنة كما 1.52 مهما بلغت أبياتها المعقولة،
+           وملاءمتها المخبوزة تصغّرها كلها بتناسق */
+        var verseLines = 0, proseH = 0;
+        blocks.forEach(function (b) {
+          if (/^<div class="verse"/.test(b)) {
+            verseLines += (b.match(/<span>/g) || []).length;
+          } else if (/^<figure/.test(b)) {
+            var cm = b.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+            if (cm) verseLines += stripTags(cm[1]).split('\n')
+              .filter(function (l) { return l.trim(); }).length;
+          } else if (!/^<h2[\s>]/.test(b) && !/class="end"/.test(b)) {
+            proseH += blockNatural(b, attrs);
+          }
+        });
+        if (verseLines > 0 && verseLines <= 40 && proseH < 300) return all;
         var units = [];
         blocks.forEach(function (b) { units = units.concat(splitLongBlock(b, attrs)); });
         /* حزم الوحدات صفحاتٍ بمقياس مقروء، والعنوان لا يبقى

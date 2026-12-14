@@ -890,6 +890,13 @@ public class MainActivity extends Activity {
                     ocrProgress(id, ocrDoneCount(id), pages);
                 }
                 if (api != null) api.recycle();
+                /* 1.58: إلغاء وصل أثناء آخر صفحة أو بعدها يُحترم؛ قبلها
+                   كان يُفحص قبل الصفحات غير المقروءة وحدها فلا يحدث شيء
+                   بعد اكتمال القراءة ويكمل التحويل رغم الإلغاء */
+                if (ocrCancelled) {
+                    callback(cb, false, "أُلغي التحويل؛ ما قُرئ محفوظ، واضغط «تحويله كتابًا منضّدًا» للاستئناف من حيث توقف");
+                    return;
+                }
                 ArrayList<String> pageTexts = new ArrayList<>();
                 for (int i = 0; i < pages; i++) {
                     File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
@@ -904,6 +911,10 @@ public class MainActivity extends Activity {
                     pageTexts.add(text);
                 }
                 String merged = mergeOcrPages(pageTexts);
+                if (ocrCancelled) {
+                    callback(cb, false, "أُلغي التحويل؛ ما قُرئ محفوظ، واضغط «تحويله كتابًا منضّدًا» للاستئناف من حيث توقف");
+                    return;
+                }
                 try {
                     if (new JSONObject(merged).optString("text").isEmpty())
                         callback(cb, false, "لم يُقرأ نص من صفحات هذا الكتاب");

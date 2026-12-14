@@ -908,7 +908,7 @@
     return true;
   }
   /* فهرس قاموس بصورة الحرف الموحّدة (قياس 1.13) مع إرجاع الصورة الأصلية */
-  var dictNorm = null;
+  var dictNorm = null, dictBuckets = null;
   function buildDictNorm() {
     var dict = window.HULLAT_DICT || {};
     /* كلمات قرآنية ودينية شائعة غائبة عن قاموس الكتابين (لقطة Hilal:
@@ -927,6 +927,15 @@
       if (!e) dictNorm[n] = { orig: w, freq: dict[w] };
       else { e.freq += dict[w]; if (dict[w] > (dict[e.orig] || 0)) e.orig = w; }
     });
+    /* فهرس مرشحات بطول الكلمة وأول حرفها/آخره (1.58): مسح القاموس كله
+       (١٢ ألف كلمة) لكل كلمة مشوّهة في كتاب ٦٣ صفحة جمّد الواجهة بعد
+       آخر صفحة حتى بدا التحويل معلّقًا وزر الإلغاء ميتًا */
+    dictBuckets = { first: {}, last: {} };
+    Object.keys(dictNorm).forEach(function (n) {
+      var kf = n.length + '|' + n[0], kl = n.length + '|' + n[n.length - 1];
+      (dictBuckets.first[kf] || (dictBuckets.first[kf] = [])).push(n);
+      (dictBuckets.last[kl] || (dictBuckets.last[kl] = [])).push(n);
+    });
   }
   function dictHas(bare) {
     if (!dictNorm) buildDictNorm();
@@ -942,13 +951,21 @@
   }
   function dictCandidates(bare) {
     if (!dictNorm) buildDictNorm();
-    var out = [];
-    Object.keys(dictNorm).forEach(function (n) {
-      var e = dictNorm[n];
-      if (n !== bare && e.freq >= 1 && Math.abs(n.length - bare.length) <= 1
-          && (n[0] === bare[0] || n[n.length - 1] === bare[bare.length - 1])
-          && lev1(bare, n)) out.push(e);
-    });
+    var out = [], seen = {};
+    for (var len = bare.length - 1; len <= bare.length + 1; len++) {
+      var lists = [dictBuckets.first[len + '|' + bare[0]],
+                   dictBuckets.last[len + '|' + bare[bare.length - 1]]];
+      for (var li = 0; li < lists.length; li++) {
+        var list = lists[li] || [];
+        for (var i = 0; i < list.length; i++) {
+          var n = list[i];
+          if (seen[n]) continue;
+          seen[n] = 1;
+          var e = dictNorm[n];
+          if (n !== bare && e.freq >= 1 && lev1(bare, n)) out.push(e);
+        }
+      }
+    }
     return out.sort(function (a, b) { return b.freq - a.freq; })
       .map(function (e) { return e.orig; });
   }
@@ -960,31 +977,59 @@
     } catch (e) {}
     return { text: String(payload || ''), low: [] };
   }
-  /* تصحيح تلقائي صارم للكلمات منخفضة الثقة + جمع الباقي للمراجعة */
-  function correctOcrText(text, lowWords) {
-    var dict = window.HULLAT_DICT || {};
-    var fixed = 0, review = {}, seen = {};
-    (lowWords || []).forEach(function (w) {
-      var bare = bareWord(w);
-      if (bare.length < 3 || dictHas(bare) || seen[bare]) return;
-      seen[bare] = 1;
-      var cand = dictCandidates(bare);
-      if (cand.length >= 1) {
-        /* قياس 1.13: المرشّحة الأعلى تكرارًا مع قاموس أوسع.
-           قياس 1.47 على 11 صفحة حقيقية: قبول مرشّحة التكرار 1
-           (كلمة وردت مرة في الكتابين) مع قائمة ثقة <80 رفع F1
-           من 47.8 إلى 50.2 بصفر إفساد؛ مسافة تحرير 2 خفضته
-           إلى 50.4 على مجموعة 1.13 فلم تُعتمد */
-        var re = new RegExp('(^|\\s)' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)', 'g');
-        var before = text;
-        text = text.replace(re, '$1' + cand[0]);
-        if (text !== before) fixed++;
-        else review[w] = cand.slice(0, 4);
-      } else {
-        review[w] = [];
-      }
+  /* تصحيح تلقائي صارم للكلمات منخفضة الثقة + جمع الباقي للمراجعة.
+     1.58: خطة تصحيح ثم مرور واحد على النص؛ قبلها كان كل تصحيح
+     تعبيرًا نمطيًا على نص الكتاب كله ومسحًا للقاموس كله لكل كلمة،
+     فتجمّدت الواجهة بعد آخر صفحة (قياس مضيف: ١٥٫٥ ثانية لكتاب
+     ٦٣ صفحة، وعلى هاتف ضعيف دقائق) وبدت الورقة معلّقة والإلغاء ميتًا */
+  function ocrPlanWord(plan, w) {
+    var bare = bareWord(w);
+    if (bare.length < 3 || dictHas(bare) || plan.seen[bare]) return;
+    plan.seen[bare] = 1;
+    var cand = dictCandidates(bare);
+    if (cand.length >= 1) {
+      /* قياس 1.13: المرشّحة الأعلى تكرارًا مع قاموس أوسع.
+         قياس 1.47 على 11 صفحة حقيقية: قبول مرشّحة التكرار 1
+         (كلمة وردت مرة في الكتابين) مع قائمة ثقة <80 رفع F1
+         من 47.8 إلى 50.2 بصفر إفساد؛ مسافة تحرير 2 خفضته
+         إلى 50.4 على مجموعة 1.13 فلم تُعتمد */
+      plan.fix[w] = cand[0];
+      plan.cands[w] = cand;
+    } else {
+      plan.review[w] = [];
+    }
+  }
+  function applyOcrPlan(text, plan) {
+    var replaced = {};
+    var out = String(text || '').split(/(\s+)/).map(function (tok) {
+      var rep = plan.fix[tok];
+      if (rep) { replaced[tok] = 1; return rep; }
+      return tok;
+    }).join('');
+    Object.keys(plan.fix).forEach(function (w) {
+      if (!replaced[w]) plan.review[w] = plan.cands[w].slice(0, 4);
     });
-    return { text: text, fixed: fixed, review: review };
+    return { text: out, fixed: Object.keys(replaced).length, review: plan.review };
+  }
+  function correctOcrText(text, lowWords) {
+    var plan = { fix: {}, cands: {}, review: {}, seen: {} };
+    (lowWords || []).forEach(function (w) { ocrPlanWord(plan, w); });
+    return applyOcrPlan(text, plan);
+  }
+  /* نسخة مقسّمة لتحويل كتاب كامل: دفعات صغيرة بينها تنفّس للواجهة،
+     فتبقى الورقة حيّة وزر الإلغاء يعمل أثناء التنضيد لا القراءة وحدها */
+  function correctOcrTextAsync(text, lowWords, isCancelled, onProgress, done) {
+    var plan = { fix: {}, cands: {}, review: {}, seen: {} };
+    var list = lowWords || [], i = 0;
+    var step = function () {
+      if (isCancelled && isCancelled()) { done(null); return; }
+      var end = Math.min(list.length, i + 250);
+      for (; i < end; i++) ocrPlanWord(plan, list[i]);
+      if (onProgress) onProgress(i, list.length);
+      if (i < list.length) { setTimeout(step, 0); return; }
+      done(applyOcrPlan(text, plan));
+    };
+    setTimeout(step, 0);
   }
   /* مراجعة صادقة: كلمات مشكوك فيها مميزة، نقرة تعرض بدائل قريبة */
   function renderOcrReview(review) {
@@ -1029,8 +1074,10 @@
     if (!ocrConverting || data.id !== ocrConverting.id) return;
     var bar = $('ocrProgBar'), label = $('ocrProgLabel');
     if (bar && data.pages) bar.style.width = Math.round(100 * data.done / data.pages) + '%';
-    if (label) label.textContent = 'قُرئت الصفحة ' + E.toArabicDigits(data.done) +
-      ' من ' + E.toArabicDigits(data.pages) + ' — القراءة داخل هاتفك دون اتصال';
+    if (label) label.textContent = (data.pages && data.done >= data.pages)
+      ? 'قُرئت الصفحات كلها (' + E.toArabicDigits(data.pages) + ')، جارٍ التنضيد…'
+      : 'قُرئت الصفحة ' + E.toArabicDigits(data.done) +
+        ' من ' + E.toArabicDigits(data.pages) + ' — القراءة داخل هاتفك دون اتصال';
   };
   function convertPdfToTypeset(meta) {
     var start = function (done, pages) {
@@ -1056,7 +1103,8 @@
     })) toast('قراءة الصفحات متاحة في تطبيق الهاتف');
   }
   function startPdfOcr(meta) {
-    ocrConverting = { id: meta.id, title: meta.title, pages: meta.pages || 0 };
+    var conv = { id: meta.id, title: meta.title, pages: meta.pages || 0, cancelled: false };
+    ocrConverting = conv;
     openSheet('<h3>جارٍ تحويل «' + E.esc(meta.title) + '»</h3>' +
       '<div class="ocrprog"><i id="ocrProgBar"></i></div>' +
       '<p class="note" id="ocrProgLabel" style="padding:0">تبدأ القراءة…</p>' +
@@ -1064,24 +1112,56 @@
       '<div class="row" style="padding:0"><button class="btn alt" id="ocrCancel">إلغاء التحويل</button></div>',
       function (sheet) {
         sheet.querySelector('#ocrCancel').onclick = function () {
+          /* 1.58: الإلغاء يعمل في القراءة والتنضيد معًا؛ قبلها كان
+             يُفحص قبل الصفحات غير المقروءة وحدها، فبعد آخر صفحة
+             أو أثناء تنضيد الكتاب كله لا يحدث شيء ويعلّق التطبيق */
+          conv.cancelled = true;
           if (window.Android && Android.pdfOcrCancel) Android.pdfOcrCancel();
-          toast('يُوقف التحويل عند نهاية الصفحة الحالية');
+          var label = $('ocrProgLabel');
+          if (label) label.textContent = 'جارٍ إلغاء التحويل…';
+          toast('يُوقف التحويل؛ ما قُرئ محفوظ للاستئناف');
         };
       });
-    if (!bridgeCall('pdfOcr', [meta.id], function (ok, payload) {
-      ocrConverting = null;
+    var finishCancel = function () {
+      if (ocrConverting === conv) ocrConverting = null;
       closeSheet();
-      if (!ok) { toast(payload); return; }
+      toast('أُلغي التحويل؛ ما قُرئ محفوظ، واضغط «تحويله كتابًا منضّدًا» للاستئناف من حيث توقف');
+    };
+    if (!bridgeCall('pdfOcr', [meta.id], function (ok, payload) {
+      if (conv.cancelled) { finishCancel(); return; }
+      if (!ok) {
+        if (ocrConverting === conv) ocrConverting = null;
+        closeSheet(); toast(payload); return;
+      }
+      /* الورقة تبقى مفتوحة أثناء التنضيد المقسّم فلا تجميد ولا إلغاء ميت */
+      var label = $('ocrProgLabel'), bar = $('ocrProgBar');
+      if (bar) bar.style.width = '100%';
+      if (label) label.textContent = 'قُرئت الصفحات كلها، جارٍ التنضيد…';
       var parsed = parseOcrPayload(payload);
-      var corrected = correctOcrText(parsed.text, parsed.low);
-      var text = cleanOcrText(corrected.text);
-      if (corrected.fixed) toast('صُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة معجميًا');
-      if (!text) { toast('لم يخرج نص صالح للتنضيد من هذا الكتاب'); return; }
-      var book = E.parseText(text, { title: meta.title, author: 'من كتاب مصوّر' });
-      var id = addBookToLibrary(book);
-      if (window.Android && Android.pdfOcrDone) Android.pdfOcrDone(meta.id);
-      toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك؛ راجعه وصحّح ما أخطأت فيه القراءة');
-      openBook(id);
+      correctOcrTextAsync(parsed.text, parsed.low,
+        function () { return conv.cancelled; },
+        function (doneWords, totalWords) {
+          var l = $('ocrProgLabel');
+          if (l && totalWords) l.textContent = 'جارٍ التنضيد… رُوجعت ' +
+            E.toArabicDigits(doneWords) + ' من ' + E.toArabicDigits(totalWords) + ' كلمة مشكوك فيها';
+        },
+        function (corrected) {
+          if (!corrected || conv.cancelled) { finishCancel(); return; }
+          /* تنفّس أخير قبل التجميع والحفظ والفتح حتى تُرسم الورقة ويعمل الإلغاء */
+          setTimeout(function () {
+            if (conv.cancelled) { finishCancel(); return; }
+            var text = cleanOcrText(corrected.text);
+            if (ocrConverting === conv) ocrConverting = null;
+            closeSheet();
+            if (corrected.fixed) toast('صُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة معجميًا');
+            if (!text) { toast('لم يخرج نص صالح للتنضيد من هذا الكتاب'); return; }
+            var book = E.parseText(text, { title: meta.title, author: 'من كتاب مصوّر' });
+            var id = addBookToLibrary(book);
+            if (window.Android && Android.pdfOcrDone) Android.pdfOcrDone(meta.id);
+            toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك؛ راجعه وصحّح ما أخطأت فيه القراءة');
+            openBook(id);
+          }, 0);
+        });
     })) { ocrConverting = null; closeSheet(); toast('قراءة الصفحات متاحة في تطبيق الهاتف'); }
   }
   /* شارة «الحجم الطبيعي · النسبة٪»: تظهر عند تغيّر الحجم تكبيرًا أو
@@ -3346,7 +3426,8 @@
     handleImported: handleImported, classifyImport: classifyImport,
     cleanOcrText: cleanOcrText, reflowOcrText: reflowOcrText,
     convertPdfToTypeset: convertPdfToTypeset,
-    correctOcrText: correctOcrText, parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates,
+    correctOcrText: correctOcrText, correctOcrTextAsync: correctOcrTextAsync,
+    parseOcrPayload: parseOcrPayload, dictCandidates: dictCandidates,
     updateMkCount: updateMkCount, setMkText: setMkText,
     layoutPdfImg: layoutPdfImg, getPdfCur: function () { return pdfCur; },
     getPaged: function () { return paged; }, gotoPaged: gotoPaged,
