@@ -517,7 +517,7 @@
       'translate(' + dx + 'px,' + (pdfCur.ty || 0) + 'px) scale(' + pdfCur.scale + ')';
     var n = $('pdfImgNext');
     n.style.transition = 'none';
-    n.style.transform = 'translate(' + (dx - dir * W) + 'px,0)';
+    n.style.transform = 'translate(' + (dx + dir * W) + 'px,0)';
   }
   /* إكمال التقليب أو الرجوع بحركة ناعمة بعد رفع الإصبع */
   function settlePdfDrag(dir, commit) {
@@ -529,9 +529,9 @@
     img.style.transition = ease; n.style.transition = ease;
     /* تثبيت الموضع الحالي أولًا حتى لا تقفز الحركة من نقطة خاطئة */
     void img.offsetWidth;
-    img.style.transform = 'translate(' + (commit ? dir * W : 0) + 'px,' +
+    img.style.transform = 'translate(' + (commit ? -dir * W : 0) + 'px,' +
       (pdfCur.ty || 0) + 'px) scale(' + pdfCur.scale + ')';
-    n.style.transform = 'translate(' + (commit ? 0 : -dir * W) + 'px,0)';
+    n.style.transform = 'translate(' + (commit ? 0 : dir * W) + 'px,0)';
     var done = false;
     var finish = function () {
       if (done) return; done = true;
@@ -752,7 +752,7 @@
     }
     if (pdfSwipe.dragging) {
       if (ev.cancelable) ev.preventDefault();
-      var dir = dx > 0 ? 1 : -1;
+      var dir = dx < 0 ? 1 : -1;
       if (dir !== pdfSwipe.dir) { pdfSwipe.dir = dir; showPdfNeighbor(dir); }
       pdfSwipe.dx = dx;
       /* الصفحة تتبع الإصبع لحظة بلحظة والمجاورة تنزلق معها */
@@ -769,7 +769,7 @@
     var sw = pdfSwipe;
     pdfSwipe = null;
     if (sw.dragging && sw.scale <= 1) {
-      var dir = dx > 0 ? 1 : -1;
+      var dir = dx < 0 ? 1 : -1;
       /* سرعة الإفلات من آخر نقاط اللمس: تمريرة سريعة قصيرة تقلّب أيضًا */
       var pts = sw.pts, vx = 0;
       if (pts.length > 1) {
@@ -786,7 +786,7 @@
       settlePdfDrag(dir, commit);
     } else if (sw.scale <= 1 && Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
       /* تمريرة سريعة فاتتها أحداث الحركة: تقليب منزلق لا قفزة */
-      var fdir = dx > 0 ? 1 : -1;
+      var fdir = dx < 0 ? 1 : -1;
       showPdfNeighbor(fdir);
       dragPdfPages(dx, fdir);
       settlePdfDrag(fdir, true);
@@ -1117,7 +1117,7 @@
       applyPdfTransform();
       /* عند الطرف تطلّ الصفحة المجاورة منزلقة مع التجاوز فلا قفزة عند التقليب */
       if (Math.abs(pdfTouch.overX) > 4) {
-        var dir = pdfTouch.overX > 0 ? 1 : -1;
+        var dir = pdfTouch.overX < 0 ? 1 : -1;
         showPdfNeighbor(dir);
         var W = pdfCur.stageW || window.innerWidth || 400;
         var n = $('pdfImgNext');
@@ -1136,7 +1136,7 @@
       pdfTouch = null;
       if (pan && pdfCur && Math.abs(pan.overX) >= 70 &&
           Math.abs(pan.dx) > Math.abs(pan.dy) * 1.5) {
-        var dir = pan.overX > 0 ? 1 : -1;
+        var dir = pan.overX < 0 ? 1 : -1;
         showPdfNeighbor(dir);
         settlePdfDrag(dir, true); /* إكمال انزلاق ناعم لا قفزة */
       } else if (pdfNeighbor && !pdfAnimating) hidePdfNeighbor();
@@ -1418,8 +1418,8 @@
   function pagedDirection(dx) {
     /* الكتب المستوردة تحتفظ باتجاهها الأصلي؛ RTL الجديد للكتب
        المنضّدة من ويكي مصدر أو OCR فقط. */
-    var rtl = !!(cur && /data-reader-paged=["']1["']/.test(cur.html || ''));
-    return (rtl ? dx < 0 : dx > 0) ? 1 : -1;
+    var rtl = true; /* كل الكتب ذات التقليب الأفقي تتبع ترتيب القراءة العربي */
+    return dx < 0 ? 1 : -1;
   }
   function setupPagedReader() {
     paged = null;
@@ -1614,7 +1614,7 @@
     curEl.style.transform = 'translateX(' + dx + 'px)';
     if (paged.neighbor) {
       paged.neighbor.el.style.transition = 'none';
-      paged.neighbor.el.style.transform = 'translateX(' + (dx - dir * W) + 'px)';
+      paged.neighbor.el.style.transform = 'translateX(' + (dx + dir * W) + 'px)';
     }
   }
   function settlePaged(dir, commit) {
@@ -1627,8 +1627,8 @@
     curEl.style.transition = ease;
     if (nEl) nEl.style.transition = ease;
     void curEl.offsetWidth;
-    curEl.style.transform = 'translateX(' + (commit ? dir * W : 0) + 'px)';
-    if (nEl) nEl.style.transform = 'translateX(' + (commit ? 0 : -dir * W) + 'px)';
+    curEl.style.transform = 'translateX(' + (commit ? -dir * W : 0) + 'px)';
+    if (nEl) nEl.style.transform = 'translateX(' + (commit ? 0 : dir * W) + 'px)';
     var done = false;
     var finish = function () {
       if (done) return; done = true;
@@ -1687,7 +1687,7 @@
         if (paged.neighbor) {
           paged.neighbor.el.style.transition = 'none';
           paged.neighbor.el.style.transform =
-            'translateX(' + (pagedSwipe.overX - pdir * W) + 'px)';
+            'translateX(' + (pagedSwipe.overX + pdir * W) + 'px)';
         }
       } else if (paged.neighbor) layoutPaged();
       return;
@@ -1696,7 +1696,7 @@
       pagedSwipe.dragging = true;
     if (pagedSwipe.dragging) {
       if (ev.cancelable) ev.preventDefault();
-      var dir = dx > 0 ? 1 : -1; /* العربية: السحب لليسار التالية، ولليمين السابقة */
+      var dir = dx < 0 ? 1 : -1; /* العربية: السحب لليسار التالية، ولليمين السابقة */
       if (dir !== pagedSwipe.dir) { pagedSwipe.dir = dir; showPagedNeighbor(dir); }
       pagedSwipe.dx = dx;
       dragPaged(dx, dir);
@@ -1712,14 +1712,14 @@
     if (sw.pan) {
       suppressClickUntil = Date.now() + 500;
       if (Math.abs(sw.overX) >= 70 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-        var pdir = sw.overX > 0 ? 1 : -1;
+        var pdir = sw.overX < 0 ? 1 : -1;
         if (pdir !== sw.dir) showPagedNeighbor(pdir);
         settlePaged(pdir, true); /* إكمال انزلاق ناعم لا قفزة */
       } else layoutPaged(); /* إخفاء المجاورة المطلة وبقاء موضع التحريك */
       return;
     }
     suppressClickUntil = Date.now() + 500;
-    var dir = dx > 0 ? 1 : -1;
+    var dir = dx < 0 ? 1 : -1;
     var pts = sw.pts, vx = 0;
     if (pts.length > 1) {
       var a = pts[0], b = pts[pts.length - 1];
