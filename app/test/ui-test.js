@@ -33,9 +33,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   d.querySelectorAll('#libGrid .book')[1].click();
   await sleep(50);
   ok(d.getElementById('view-reader').classList.contains('on'), 'القارئ فُتح');
-  const heads = d.querySelectorAll('#bookBody h2[id]');
-  ok(heads.length >= 50, 'أبواب الشمائل في القارئ: ' + heads.length);
-  ok(d.querySelectorAll('#bookBody .num').length > 300, 'أحاديث مرقّمة: ' + d.querySelectorAll('#bookBody .num').length);
+  /* 1.54: صفحات الكتاب الكبير نافذة في DOM وبقيتها في قائمة
+     الصفحات، فالعدّ عبر الصفحات كلها لا جسم القارئ وحده */
+  const pg = w.HullatApp.getPaged();
+  const countInPages = sel => pg.pages.reduce((n, page) =>
+    n + page.querySelectorAll(sel).length, 0);
+  const heads = countInPages('h2[id]');
+  ok(heads >= 50, 'أبواب الشمائل في القارئ: ' + heads);
+  ok(countInPages('.num') > 300, 'أحاديث مرقّمة: ' + countInPages('.num'));
 
   // فهرس
   d.getElementById('rToc').click();

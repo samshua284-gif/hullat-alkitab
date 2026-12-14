@@ -1475,31 +1475,43 @@
              cpl: Math.max(16, Math.floor(availW / (font * 0.52))) };
   }
   function unitHeight(el, av) {
+    /* 1.54: كتاب منزّل كبير («صيد الخاطر» مئات الفصول) كان يعلّق
+       التطبيق عند الفتح: قياس كل فقرة بتخطيط فعلي (offsetHeight)
+       متداخلًا مع حذف الحاويات من DOM يجبر المتصفح على إعادة
+       تخطيط الكتاب كله آلاف المرات. الكتاب الكبير يُقدَّر ارتفاع
+       وحداته من طول النص وحده بلا أي قراءة تخطيط، والارتفاع
+       يُحفظ في ذاكرة التصفيح فلا يُقاس العنصر مرتين، وملاءمة
+       الصفحة عند ظهورها تصغّر أي فائض فلا يُقصّ حرف. */
+    if (av.cache && av.cache.has(el)) return av.cache.get(el);
     var h = 0;
-    try {
-      var cs = getComputedStyle(el);
-      if (el.offsetHeight > 4)
-        h = el.offsetHeight +
-          (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
-    } catch (e) {}
-    if (h > 4) return h;
+    if (!av.estimateOnly) {
+      try {
+        var cs = getComputedStyle(el);
+        if (el.offsetHeight > 4)
+          h = el.offsetHeight +
+            (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+      } catch (e) {}
+    }
+    if (h > 4) { if (av.cache) av.cache.set(el, h); return h; }
     /* بلا تخطيط (اختبار) أو قبل استقراره: تقدير من طول النص */
     var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
     var lines = Math.max(1, Math.ceil(text.length / av.cpl));
-    if (el.classList && el.classList.contains('cover')) return av.h;
-    if (el.tagName === 'H2') return lines * av.font * 1.4 * 1.7 + av.font * 1.6;
-    if (el.classList && el.classList.contains('verse')) {
+    if (el.classList && el.classList.contains('cover')) { if (av.cache) av.cache.set(el, av.h); return av.h; }
+    if (el.tagName === 'H2') h = lines * av.font * 1.4 * 1.7 + av.font * 1.6;
+    else if (el.classList && el.classList.contains('verse')) {
       var spans = el.querySelectorAll('span');
       var vl = 0;
       if (spans.length) spans.forEach(function (sp) {
         vl += Math.max(1, Math.ceil(sp.textContent.trim().length / av.cpl));
       }); else vl = lines;
-      return vl * av.font * 2.05 + av.font;
+      h = vl * av.font * 2.05 + av.font;
     }
-    if (el.tagName === 'FIGURE' || el.querySelector && el.querySelector('img'))
-      return av.h * 0.42 + lines * av.font * 1.7;
-    if (el.classList && el.classList.contains('end')) return av.font * 2.2;
-    return lines * av.font * 2.02 + av.font * 0.9;
+    else if (el.tagName === 'FIGURE' || el.querySelector && el.querySelector('img'))
+      h = av.h * 0.42 + lines * av.font * 1.7;
+    else if (el.classList && el.classList.contains('end')) h = av.font * 2.2;
+    else h = lines * av.font * 2.02 + av.font * 0.9;
+    if (av.cache) av.cache.set(el, h);
+    return h;
   }
   /* فقرة أطول من صفحة: تُقسّم عند حدود الجمل ثم الكلمات، وجزؤها
      الأول يحتفظ برقم الحديث وإسناده، والتكملة موسومة لتُدمج عند
@@ -1655,7 +1667,8 @@
   }
   function buildPages(body, pageUnits, writer) {
     var chapterNo = 0;
-    return pageUnits.map(function (els, i) {
+    var frag = document.createDocumentFragment();
+    var built = pageUnits.map(function (els, i) {
       var page = document.createElement('div');
       page.className = 'wpage';
       page.dataset.idx = i;
@@ -1686,11 +1699,45 @@
         n.textContent = E.toArabicDigits(pageUnits.hasCover ? i : i + 1);
         page.appendChild(n);
       }
-      body.appendChild(page);
+      frag.appendChild(page);
       return page;
     });
+    body.appendChild(frag);
+    return built;
+  }
+  /* 1.54: كتاب منزّل كبير (~٦٠٠ صفحة كالتاريخ الكبير) كان يعلّق
+     من قبل 1.53: صفحاته كلها في DOM تُخطَّط وتُرسم ولو مخفية.
+     الآن نافذة صغيرة حول الحالية وحدها في DOM وبقية الصفحات
+     محفوظة عناصر في الذاكرة تُركَّب عند الاقتراب منها، والبحث
+     والفهرس والتصحيح والتصدير تقرأها من قائمة الصفحات نفسها. */
+  function attachPagedWindow() {
+    if (!paged || !paged.virtual) return;
+    var body = $('bookBody');
+    paged.pages.forEach(function (page, i) {
+      var near = Math.abs(i - paged.idx) <= 2 ||
+        i === 0 || i === paged.pages.length - 1;
+      if (near && !page.parentNode) body.appendChild(page);
+      else if (!near && page.parentNode) page.remove();
+    });
+  }
+  function reattachAllPages() {
+    /* لا تُركَّب صفحات كتاب سابق في متن كتاب فُتح بعده */
+    if (!paged || !paged.virtual || !cur || paged.bookId !== cur.id) return;
+    var body = $('bookBody'), frag = document.createDocumentFragment();
+    paged.pages.forEach(function (page) { frag.appendChild(page); });
+    body.appendChild(frag);
+  }
+  function findPagedTarget(id) {
+    var t = document.getElementById(id);
+    if (t || !paged) return t;
+    for (var i = 0; i < paged.pages.length; i++) {
+      t = paged.pages[i].querySelector('[id="' + String(id).replace(/"/g, '') + '"]');
+      if (t) return t;
+    }
+    return null;
   }
   function setupPagedReader(keepAnchor) {
+    reattachAllPages(); /* إعادة تصفيح: كل الصفحات تعود أولًا */
     var anchorEl = null;
     if (keepAnchor && paged && paged.pages[paged.idx]) {
       var scale0 = paged.pages[paged.idx].querySelector('.wpage-scale');
@@ -1750,6 +1797,9 @@
         .map(function (el) { return [el]; });
     } else {
       var av = pagedAvail();
+      av.cache = new Map();
+      /* كتاب كبير: تقدير بلا قراءات تخطيط (1.54) */
+      av.estimateOnly = body.querySelectorAll('*').length > 600;
       pageUnits = packUnits(collectUnits(body, av), av);
     }
     if (!pageUnits.length) return;
@@ -1759,7 +1809,9 @@
     body.classList.add('paged');
     $('view-reader').classList.add('paged');
     paged = { pages: pages, idx: 0, animating: false, neighbor: null,
-              zoom: 1, tx: 0, ty: 0, writer: writer };
+              zoom: 1, tx: 0, ty: 0, writer: writer,
+              virtual: !writer && pages.length > 60,
+              bookId: cur ? cur.id : null };
     if (anchorEl) {
       var ai = pagedIndexOf(anchorEl);
       if (ai >= 0) paged.idx = ai;
@@ -1768,7 +1820,9 @@
     fitPagedPages();
     body.querySelectorAll('.wpage img').forEach(function (img) {
       if (!img.complete) img.addEventListener('load', function () {
-        if (writer) fitPagedPages(); else setupPagedReader(true);
+        /* كتاب كبير: لا إعادة تصفيح كاملة لكل صورة (1.54) */
+        if (writer || !paged || paged.pages.length > 60) fitPagedPages();
+        else setupPagedReader(true);
       });
     });
     if (window.requestAnimationFrame) requestAnimationFrame(fitPagedPages);
@@ -1776,7 +1830,8 @@
     setTimeout(fitPagedPages, 900);
     if (document.fonts && document.fonts.ready)
       document.fonts.ready.then(function () {
-        if (writer || !paged) fitPagedPages();
+        /* كتاب كبير: جاهزية الخط لا تعيد تصفيحه كله (1.54) */
+        if (writer || !paged || paged.pages.length > 60) fitPagedPages();
         else setupPagedReader(true);
       });
   }
@@ -1831,13 +1886,18 @@
   }
   function applyPagedZoom() {
     if (!paged) { showZoomChip('pagedZoomReset', 1); return; }
-    paged.pages.forEach(function (page, i) {
-      var fit = page.querySelector('.wpage-fit');
-      if (!fit) return;
-      fit.style.transform = (i === paged.idx && paged.zoom !== 1)
-        ? 'translate(' + paged.tx + 'px,' + paged.ty + 'px) scale(' + paged.zoom + ')'
-        : '';
-    });
+    /* 1.54: لا لمس لصفحات الكتاب كلها عند كل تقليب — الحالية
+       وحدها، وسابقتها المكبّرة إن تغيّرت */
+    var page = paged.pages[paged.idx];
+    if (paged.zoomPage && paged.zoomPage !== page) {
+      var oldFit = paged.zoomPage.querySelector('.wpage-fit');
+      if (oldFit) oldFit.style.transform = '';
+    }
+    paged.zoomPage = page;
+    var fit = page && page.querySelector('.wpage-fit');
+    if (fit) fit.style.transform = paged.zoom !== 1
+      ? 'translate(' + paged.tx + 'px,' + paged.ty + 'px) scale(' + paged.zoom + ')'
+      : '';
     showZoomChip('pagedZoomReset', paged.zoom);
   }
   function resetPagedZoom() {
@@ -1856,15 +1916,27 @@
   $('pagedZoomReset').onclick = function () { resetPagedZoom(); };
   function layoutPaged() {
     if (!paged) return;
-    paged.pages.forEach(function (p, i) {
-      p.classList.toggle('cur', i === paged.idx);
-      p.classList.remove('neighbor');
+    /* 1.54: كتاب مئات الصفحات كان يُلمس كله عند كل تقليب؛ الآن
+       الظاهرة سابقًا والحالية وحدهما، وبقية الصفحات مخفية بقاعدة
+       CSS الافتراضية بلا أنماط مضمّنة */
+    var cur = paged.pages[paged.idx];
+    (paged.shown || []).forEach(function (p) {
+      if (p === cur) return;
+      p.classList.remove('cur'); p.classList.remove('neighbor');
       p.style.transition = 'none';
-      p.style.transform = i === paged.idx ? '' : 'translateX(' + (i < paged.idx ? -100 : 100) + '%)';
-      p.style.visibility = i === paged.idx ? 'visible' : 'hidden';
+      p.style.transform = '';
+      p.style.visibility = 'hidden';
     });
+    if (cur) {
+      cur.classList.add('cur'); cur.classList.remove('neighbor');
+      cur.style.transition = 'none';
+      cur.style.transform = '';
+      cur.style.visibility = 'visible';
+    }
+    paged.shown = cur ? [cur] : [];
     paged.neighbor = null;
-    fitPagedPage(paged.pages[paged.idx]);
+    attachPagedWindow();
+    fitPagedPage(cur);
     applyPagedZoom();
   }
   function pagedWrap(i) {
@@ -1888,10 +1960,12 @@
     var idx = pagedWrap(paged.idx + dir);
     if (paged.neighbor && paged.neighbor.idx === idx) return paged.neighbor;
     var el = paged.pages[idx];
+    if (!el.parentNode) $('bookBody').appendChild(el);
     fitPagedPage(el);
     el.classList.add('neighbor');
     el.style.transition = 'none';
     el.style.visibility = 'visible';
+    if (paged.shown && paged.shown.indexOf(el) < 0) paged.shown.push(el);
     paged.neighbor = { dir: dir, idx: idx, el: el };
     return paged.neighbor;
   }
@@ -2096,6 +2170,20 @@
     readerReturn = ((opts && opts.fromWriter) || currentView === 'write') ? 'write' : 'home';
     if (meta.kind === 'pdf') { openPdfBook(meta); return; }
     withBookHtml(id, function (html) {
+      /* كتاب ضخم: استجابة فورية وإشارة تحميل ثم العمل الثقيل،
+         فلا تبدو النقرة تعليقًا على هاتف ضعيف (1.54) */
+      if (html && html.length > 600000) {
+        cur = { id: id, title: meta.title, html: html };
+        $('rTitle').textContent = meta.title;
+        $('bookBody').innerHTML = '<p class="note" style="text-align:center;padding:3rem 1rem">جارٍ فتح الكتاب…</p>';
+        show('reader');
+        setTimeout(function () { openBookHtml(id, meta, html, opts); }, 40);
+        return;
+      }
+      openBookHtml(id, meta, html, opts);
+    });
+  }
+  function openBookHtml(id, meta, html, opts) {
       cur = { id: id, title: meta.title, html: html };
       var doc = new DOMParser().parseFromString(html, 'text/html');
       var style = doc.querySelector('style');
@@ -2136,24 +2224,28 @@
           window.scrollTo(0, p.ratio * (document.body.scrollHeight - innerHeight));
         }, 60);
       }
-    });
   }
+  var linksBound = false;
   function bindReaderLinks() {
-    $('bookBody').querySelectorAll('a[href^="http"]').forEach(function (a) {
-      a.onclick = function (ev) {
+    /* تفويض واحد: روابط صفحات الكتاب الكبير المنفصلة عن DOM تعمل
+       عند تركيبها، بلا ربط كل رابط عند الفتح (1.54) */
+    if (linksBound) return;
+    linksBound = true;
+    $('bookBody').addEventListener('click', function (ev) {
+      var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+      if (!a) return;
+      var href = a.getAttribute('href') || '';
+      if (href.indexOf('http') === 0) {
         ev.preventDefault();
         if (!bridgeCall('openUrl', [a.href], function (ok, msg) { if (!ok) toast(msg); }))
           window.open(a.href, '_blank');
-      };
-    });
-    $('bookBody').querySelectorAll('a[href^="#"]').forEach(function (a) {
-      a.onclick = function (ev) {
+      } else if (href.charAt(0) === '#') {
         ev.preventDefault();
-        var target = document.getElementById(a.getAttribute('href').slice(1));
+        var target = findPagedTarget(href.slice(1));
         if (!target) return;
         if (paged) { var i = pagedIndexOf(target); if (i >= 0) gotoPaged(i); }
-        else target.scrollIntoView();
-      };
+        else if (target.scrollIntoView) target.scrollIntoView();
+      }
     });
   }
   function closeReader() {
@@ -2251,6 +2343,12 @@
         html += '<div class="item" data-id="' + a.getAttribute('href').slice(1) + '">' +
           E.esc(a.textContent.trim()) + '</div>';
       });
+    } else if (paged) {
+      paged.pages.forEach(function (page) {
+        page.querySelectorAll('h2[id]').forEach(function (h) {
+          html += '<div class="item" data-id="' + h.id + '">' + E.esc(h.textContent.replace(/✦/g, '').trim()) + '</div>';
+        });
+      });
     } else {
       $('bookBody').querySelectorAll('h2[id]').forEach(function (h) {
         html += '<div class="item" data-id="' + h.id + '">' + E.esc(h.textContent.replace(/✦/g, '').trim()) + '</div>';
@@ -2267,7 +2365,7 @@
       sheet.querySelectorAll('[data-id]').forEach(function (it) {
         it.onclick = function () {
           closeSheet();
-          var target = document.getElementById(it.dataset.id);
+          var target = findPagedTarget(it.dataset.id);
           if (!target) return;
           if (paged) { var i = pagedIndexOf(target); if (i >= 0) gotoPaged(i); }
           else target.scrollIntoView();
@@ -2277,7 +2375,7 @@
         it.onclick = function () {
           closeSheet();
           var b = mine[+it.dataset.mark];
-          var bt = b.chapter && document.getElementById(b.chapter);
+          var bt = b.chapter && findPagedTarget(b.chapter);
           if (paged && bt) gotoPaged(pagedIndexOf(bt));
           else if (paged) gotoPaged(Math.round((b.ratio || 0) * (paged.pages.length - 1)));
           else window.scrollTo(0, b.ratio * (document.body.scrollHeight - innerHeight));
@@ -2378,7 +2476,11 @@
             'وُجدت ' + E.toArabicDigits(count) + ' مرة. أغلق وابحث عن التظليل الأصفر.' : 'لا نتيجة لهذه العبارة.';
           if (count) setTimeout(function () {
             closeSheet();
-            var m = $('bookBody').querySelector('mark');
+            var m = null;
+            if (paged && paged.virtual) {
+              for (var pi = 0; pi < paged.pages.length && !m; pi++)
+                m = paged.pages[pi].querySelector('mark');
+            } else m = $('bookBody').querySelector('mark');
             if (m && paged) { var i = pagedIndexOf(m); if (i >= 0) gotoPaged(i); }
             else if (m) m.scrollIntoView({ block: 'center' });
           }, 700);
@@ -2386,15 +2488,21 @@
       });
   };
   function clearMarks() {
-    $('bookBody').querySelectorAll('mark').forEach(function (m) {
-      m.replaceWith(document.createTextNode(m.textContent));
+    var roots = paged && paged.virtual ? paged.pages : [$('bookBody')];
+    roots.forEach(function (root) {
+      root.querySelectorAll('mark').forEach(function (m) {
+        m.replaceWith(document.createTextNode(m.textContent));
+      });
     });
   }
   function highlight(q) {
     var count = 0;
-    var walker = document.createTreeWalker($('bookBody'), NodeFilter.SHOW_TEXT);
     var nodes = [];
-    while (walker.nextNode()) if (walker.currentNode.nodeValue.indexOf(q) >= 0) nodes.push(walker.currentNode);
+    var roots = paged && paged.virtual ? paged.pages : [$('bookBody')];
+    roots.forEach(function (root) {
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) if (walker.currentNode.nodeValue.indexOf(q) >= 0) nodes.push(walker.currentNode);
+    });
     nodes.forEach(function (node) {
       var frag = document.createDocumentFragment(), rest = node.nodeValue, idx;
       while ((idx = rest.indexOf(q)) >= 0) {
@@ -2492,7 +2600,9 @@
   });
   function persistOverride() {
     clearMarks();
+    reattachAllPages(); /* النسخة المصحّحة من الكتاب كله لا النافذة */
     var clone = $('bookBody').cloneNode(true);
+    if (paged) layoutPaged();
     clone.querySelectorAll('style').forEach(function (s) { s.remove(); });
     /* أغلفة صفحات كتاب الكاتب وأرقامها عرض قراءة فقط، لا تُحفظ في النسخة */
     clone.querySelectorAll('.wpage-num').forEach(function (s) { s.remove(); });
@@ -2594,7 +2704,11 @@
     /* صفحات القارئ أغلفة عرض: التصدير يقرأ وحداتها بترتيبها،
        وتكملة فقرة مقسّمة تلتحق بفقرتها (1.53) */
     var nodes = [];
-    $('bookBody').querySelectorAll('.wpage-scale').forEach(function (sc) {
+    var scales = paged ? paged.pages.map(function (pg) {
+      return pg.querySelector('.wpage-scale');
+    }).filter(Boolean)
+      : Array.prototype.slice.call($('bookBody').querySelectorAll('.wpage-scale'));
+    scales.forEach(function (sc) {
       Array.prototype.slice.call(sc.children).forEach(function (n) {
         if (n.dataset && n.dataset.cont && nodes.length &&
             nodes[nodes.length - 1].tagName === n.tagName) {

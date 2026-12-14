@@ -204,11 +204,15 @@ button:disabled{opacity:.45}
 #view-reader.paged{height:100vh;overflow:hidden;padding-bottom:0}
 #bookBody.paged{position:relative;height:calc(100vh - var(--rbarh,56px));padding:0!important;overflow:hidden;touch-action:none}
 #view-reader.paged.immersive #bookBody.paged{height:100vh}
-#bookBody.paged .wpage{position:absolute;inset:0;overflow:hidden;padding:1.2rem 1.1rem 1rem;display:flex;flex-direction:column;visibility:hidden;will-change:transform;box-shadow:0 0 24px rgba(60,40,10,.18)}
+/* 1.54: will-change على كل صفحة يرقّي مئات الصفحات لطبقات رسم
+   فيعلّق هاتفًا ضعيفًا عند فتح كتاب كبير؛ للظاهرة وحدها */
+#bookBody.paged .wpage{position:absolute;inset:0;overflow:hidden;padding:1.2rem 1.1rem 1rem;display:flex;flex-direction:column;visibility:hidden;box-shadow:0 0 24px rgba(60,40,10,.18)}
+#bookBody.paged .wpage.cur,#bookBody.paged .wpage.neighbor{will-change:transform}
 #bookBody.paged .wpage.cur{visibility:visible;z-index:2}
 #bookBody.paged .wpage.neighbor{visibility:visible;z-index:1}
 /* منطقة المحتوى: ما تبقّى من الصفحة فوق رقمها، والقرصة تحرّكها */
-#bookBody.paged .wpage-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative;transform-origin:center center;will-change:transform}
+#bookBody.paged .wpage-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative;transform-origin:center center}
+#bookBody.paged .wpage.cur .wpage-fit{will-change:transform}
 /* غلاف الملاءمة: يُصغَّر قياسه حتى يدخل المحتوى كله في المنطقة */
 #bookBody.paged .wpage-scale{display:flow-root;transform-origin:top center}
 #bookBody.paged .cover{min-height:calc(100% - 2rem)}
