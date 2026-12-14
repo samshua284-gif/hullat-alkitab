@@ -2351,7 +2351,9 @@
               /* كتاب الكاتب يُطبع كما نُضّد بالضبط، ونسخته القديمة تتصلح قواعد طباعتها (1.22) */
               var html = isWriterBook() ? E.printFitHTML(cur.html)
                 : E.renderBookHTML(domToBook(), settings.readTheme);
-              if (!bridgeCall('printHtml', [html, cur.title], function (ok, msg) { toast(msg); })) {
+              /* تصدير PDF من القارئ بمسار مجلد الحفظ المحفوظ نفسه (1.50) */
+              toast('جارٍ حفظ «' + cur.title + '» بصيغة PDF…');
+              if (!bridgeCall('saveHtmlPdf', [html, cur.title], function (ok, msg) { toast(msg); })) {
                 var w = window.open('', '_blank'); w.document.write(html); w.document.close(); w.print();
               }
             } else if (act === 'epub') {

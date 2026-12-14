@@ -25,7 +25,7 @@ function boot(mem) {
     storeSet: (k, v) => { mem[k] = v; },
     readAsset: p => fs.readFileSync(path.join(WWW, p), 'utf8'),
     ttsStop: () => {},
-    printHtml: (h, t, cb) => { mem.__printed = h; setTimeout(() => w.HullatCallback(cb, true, 'حُفظ'), 5); }
+    saveHtmlPdf: (h, t, cb) => { mem.__printed = h; setTimeout(() => w.HullatCallback(cb, true, 'حُفظ'), 5); }
   };
   for (const f of ['js/engine.js', 'js/epub.js', 'js/app.js', 'js/writer.js'])
     w.eval(fs.readFileSync(path.join(WWW, f), 'utf8'));

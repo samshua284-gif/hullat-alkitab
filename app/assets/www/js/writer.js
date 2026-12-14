@@ -395,7 +395,11 @@
     if (!cur) return;
     autosave();
     var html = styledBookHTML(), title = cur.title || 'كتابي';
-    if (!A.bridgeCall('printHtml', [html, title], function (ok, msg) { A.toast(msg); })) {
+    /* حفظ PDF من «اكتب كتابك» بمسار المكتبة نفسه (1.50): مجلد
+       الحفظ المختار مرة يُستعمل تلقائيًا في كل حفظ لاحق، لا قائمة
+       طباعة النظام التي تطلب تحديد المجلد كل مرة */
+    A.toast('جارٍ حفظ «' + title + '» بصيغة PDF…');
+    if (!A.bridgeCall('saveHtmlPdf', [html, title], function (ok, msg) { A.toast(msg); })) {
       var w = window.open('', '_blank'); w.document.write(html); w.document.close(); w.print();
     }
   };

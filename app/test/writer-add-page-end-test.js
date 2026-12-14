@@ -23,7 +23,7 @@ function boot(mem) {
     ttsStop: () => {},
     pickImage: cb => setTimeout(() => w.HullatCallback(cb, true,
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII='), 5),
-    printHtml: (h, t, cb) => { mem.__printed = h; setTimeout(() => w.HullatCallback(cb, true, 'طُبع'), 5); }
+    saveHtmlPdf: (h, t, cb) => { mem.__printed = h; setTimeout(() => w.HullatCallback(cb, true, 'طُبع'), 5); }
   };
   for (const f of ['js/engine.js', 'js/epub.js', 'js/app.js', 'js/writer.js'])
     w.eval(fs.readFileSync(path.join(WWW, f), 'utf8'));

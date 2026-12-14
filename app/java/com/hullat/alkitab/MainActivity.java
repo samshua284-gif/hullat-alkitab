@@ -1238,29 +1238,10 @@ public class MainActivity extends Activity {
             }).start();
         }
 
-        @JavascriptInterface public void printHtml(final String html, final String title, final String cb) {
-            ui.post(() -> {
-                WebView pv = new WebView(MainActivity.this);
-                /* سكربت ملاءمة صفحات الكاتب لورقة PDF يعمل قبل الطباعة (1.22) */
-                pv.getSettings().setJavaScriptEnabled(true);
-                pv.setWebViewClient(new WebViewClient() {
-                    @Override public void onPageFinished(WebView view, String url) {
-                        PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
-                        PrintDocumentAdapter adapter = view.createPrintDocumentAdapter(title);
-                        PrintAttributes attrs = new PrintAttributes.Builder()
-                            .setMediaSize(PrintAttributes.MediaSize.ISO_A5)
-                            .setResolution(new PrintAttributes.Resolution("pdf", "pdf", 300, 300))
-                            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
-                            .build();
-                        pm.print(title, adapter, attrs);
-                        callback(cb, true, "اختر «حفظ كـ PDF» من قائمة الطباعة");
-                    }
-                });
-                pv.loadDataWithBaseURL("file:///android_asset/www/", html, "text/html", "UTF-8", null);
-            });
-        }
 
-        /* حفظ الكتاب في الهاتف بصيغة PDF من قائمة مكتبتي (1.26):
+        /* حفظ الكتاب في الهاتف بصيغة PDF من أي مكان (مكتبتي 1.26،
+           و«اكتب كتابك» والقارئ وحّدا عليه 1.50 فلا قائمة طباعة
+           تطلب المجلد كل مرة):
            المستورد تُحفظ نسخته الأصلية ملفًا كما هي، وغيره يُولَّد
            PDF من نسخته المنضّدة بمحرك طباعة WebView نفسه (A5 كالتنضيد
            صفحاتٍ بلا فراغات). أول مرة يظهر اختيار مجلد الحفظ،

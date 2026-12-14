@@ -21,7 +21,7 @@ w.Android = {
   ttsStop: () => {},
   pickImage: cb => setTimeout(() => w.HullatCallback(cb, true, PNG), 5),
   openUrl: (url, cb) => { mem.__opened = url; setTimeout(() => w.HullatCallback(cb, true, ''), 5); },
-  printHtml: (h, t, cb) => { mem.__printed = h; setTimeout(() => w.HullatCallback(cb, true, 'طُبع'), 5); }
+  saveHtmlPdf: (h, t, cb) => { mem.__printed = h; setTimeout(() => w.HullatCallback(cb, true, 'طُبع'), 5); }
 };
 for (const f of ['js/engine.js', 'js/epub.js', 'js/app.js', 'js/writer.js'])
   w.eval(fs.readFileSync(path.join(WWW, f), 'utf8'));
