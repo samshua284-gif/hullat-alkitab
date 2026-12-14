@@ -379,7 +379,8 @@
     return '<!DOCTYPE html>\n<html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
       '<meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc(book.title) + '</title><style>' + bookCSS(theme) + writerCSS + '</style></head>' +
-      '<body' + (book.writer ? ' class="writer"' : '') + '>' +
+      '<body' + (book.writer ? ' class="writer"' : '') +
+        (book.readerPaged ? ' data-reader-paged="1"' : '') + '>' +
       '<div class="cover"><div class="frame">' + cover +
       '</div></div>' +
       '<div class="toc"><h2>الفهرس<span class="orn">✦ ✦ ✦</span></h2><ol>' + toc + '</ol></div>' +
