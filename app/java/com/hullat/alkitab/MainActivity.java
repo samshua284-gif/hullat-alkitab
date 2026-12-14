@@ -737,6 +737,13 @@ public class MainActivity extends Activity {
                 Collections.sort(heights);
                 median = heights.get(heights.size() / 2);
             }
+            /* ResultIterator قد لا يعيد كلمات رغم أن UTF8Text يحتوي نصًا؛
+               لا نُسقط النص الخام في هذه الحالة. كما نستخدمه احتياطيًا
+               إذا أعاد iterator كلمات بلا حروف عربية صالحة. */
+            if (lines.isEmpty() && raw != null && hasArabicLetter(raw)) {
+                return ocrJson(raw.replaceAll("[ \\t]+", " ")
+                    .replaceAll("\\n{3,}", "\\n\\n").trim(), low);
+            }
             StringBuilder sb = new StringBuilder();
             for (String[] ln : lines) {
                 int height = Integer.parseInt(ln[1]), words = Integer.parseInt(ln[2]);
@@ -747,7 +754,11 @@ public class MainActivity extends Activity {
             }
             String cleaned = sb.toString().replaceAll("[ \\t]+", " ")
                 .replaceAll("\n{3,}", "\n\n").trim();
-            if (cleaned.isEmpty() && raw != null) cleaned = raw.trim();
+            if ((cleaned.isEmpty() || !hasArabicLetter(cleaned))
+                    && raw != null && hasArabicLetter(raw)) {
+                cleaned = raw.replaceAll("[ \\t]+", " ")
+                    .replaceAll("\\n{3,}", "\\n\\n").trim();
+            }
             return ocrJson(cleaned, low);
         } catch (Exception e) {
             return ocrJson(raw == null ? "" : raw.trim(), new JSONArray());
@@ -796,9 +807,14 @@ public class MainActivity extends Activity {
     }
 
     private boolean hasArabicLetter(String s) {
+        if (s == null) return false;
         for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if ((c >= 'ء' && c <= 'ي') || (c >= 'ٮ' && c <= 'ۓ')) return true;
+            int c = s.codePointAt(i);
+            if ((c >= 0x0600 && c <= 0x06FF)
+                    || (c >= 0x0750 && c <= 0x077F)
+                    || (c >= 0x08A0 && c <= 0x08FF)
+                    || (c >= 0xFB50 && c <= 0xFDFF)
+                    || (c >= 0xFE70 && c <= 0xFEFF)) return true;
         }
         return false;
     }
