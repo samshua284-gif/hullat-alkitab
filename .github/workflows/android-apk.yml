@@ -52,23 +52,11 @@ jobs:
           curl -fL --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata/3.04.00/ara.traineddata" -o "$GITHUB_WORKSPACE/deps/ara.traineddata"
           curl -fL --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf" -o "$GITHUB_WORKSPACE/app/assets/www/fonts/NotoNaskhArabic-Regular.ttf"
           cp "$GITHUB_WORKSPACE/app/assets/www/fonts/NotoNaskhArabic-Regular.ttf" "$GITHUB_WORKSPACE/app/assets/www/fonts/NotoNaskhArabic-Bold.ttf"
-          python3 - <<'PY'
-          from PIL import Image, ImageDraw
-          from pathlib import Path
-          root = Path("app/res")
-          sizes = {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}
-          for density,size in sizes.items():
-              im=Image.new("RGBA",(size,size),(28,35,31,255))
-              d=ImageDraw.Draw(im)
-              pad=int(size*.13)
-              d.rounded_rectangle((pad,pad,size-pad,size-pad),radius=int(size*.12),fill=(191,151,74,255))
-              d.rectangle((int(size*.29),int(size*.23),int(size*.71),int(size*.77)),fill=(247,235,204,255))
-              d.line((int(size*.36),int(size*.38),int(size*.64),int(size*.38)),fill=(91,67,37,255),width=max(1,size//28))
-              d.line((int(size*.36),int(size*.49),int(size*.64),int(size*.49)),fill=(91,67,37,255),width=max(1,size//28))
-              d.line((int(size*.36),int(size*.60),int(size*.58),int(size*.60)),fill=(91,67,37,255),width=max(1,size//28))
-              im.save(root/f"mipmap-{density}/ic_launcher.png")
-              im.save(root/f"mipmap-{density}/ic_launcher_round.png")
-          PY
+          ICON_B64="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p5sAAAAASUVORK5CYII="
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            printf '%s' "$ICON_B64" | base64 -d > "$GITHUB_WORKSPACE/app/res/mipmap-$density/ic_launcher.png"
+            cp "$GITHUB_WORKSPACE/app/res/mipmap-$density/ic_launcher.png" "$GITHUB_WORKSPACE/app/res/mipmap-$density/ic_launcher_round.png"
+          done
       - name: Syntax checks
         run: |
           set -euo pipefail
