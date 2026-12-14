@@ -2817,9 +2817,10 @@
     fitPagedPages();
     body.querySelectorAll('.wpage img').forEach(function (img) {
       if (!img.complete) img.addEventListener('load', function () {
-        /* كتاب كبير: لا إعادة تصفيح كاملة لكل صورة (1.54) */
-        if (writer || !paged || paged.pages.length > 60 || paged.estimate) fitPagedPages();
-        else setupPagedReader(true);
+        /* ملاءمة خفيفة فقط: إعادة التصفيح الكاملة لكل صورة
+           تثقل هاتفًا ضعيفًا (1.54)، وملاءمة الصفحة تصغّر
+           أي فائض فلا يُقصّ حرف */
+        fitPagedPages();
       });
     });
     if (window.requestAnimationFrame) requestAnimationFrame(fitPagedPages);
@@ -2827,9 +2828,16 @@
     setTimeout(fitPagedPages, 900);
     if (document.fonts && document.fonts.ready)
       document.fonts.ready.then(function () {
-        /* كتاب كبير: جاهزية الخط لا تعيد تصفيحه كله (1.54) */
-        if (writer || !paged || paged.pages.length > 60 || paged.estimate) fitPagedPages();
-        else setupPagedReader(true);
+        /* 1.74 بعيب Hilal: كتاب منزّل حديثًا من ويكي مصدر
+           («أعين ألا فابكي») لا يفتح في مكتبتي ويعلّق التطبيق.
+           سببه حلقة لا نهائية: كتاب صغير/متوسط (عناصره دون
+           عتبة التقدير وصفحاته دون ٦٠) كانت جاهزية الخط تطلق
+           إعادة تصفيحه كله، وكل إعادة تصفيح تسجّل وعد جاهزية
+           الخط نفسه من جديد فيعيد التصفيح أبدًا ويجمّد الواجهة.
+           الكتب الكبيرة والمحوّلة نجت لأنها مقدَّرة أو صفحاتها
+           كثيرة. الآن جاهزية الخط ملاءمة خفيفة لكل كتاب
+           كالكتب الكبيرة، فلا حلقة ولا تعليق. */
+        fitPagedPages();
       });
   }
   /* ملاءمة كل صفحة للشاشة: قياس المحتوى الطبيعي وتصغيره بلا قصّ
