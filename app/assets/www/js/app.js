@@ -1044,7 +1044,7 @@
       if (corrected.fixed) toast('صُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة معجميًا');
       if (!text) { toast('لم يخرج نص صالح للتنضيد من هذا الكتاب'); return; }
       var book = E.parseText(text, { title: meta.title, author: 'من كتاب مصوّر' });
-      /* اترك نص OCR في تدفق عربي متصل بدل تحويل كل فقرة إلى صفحة. */
+      book.readerPaged = true;
       var id = addBookToLibrary(book);
       if (window.Android && Android.pdfOcrDone) Android.pdfOcrDone(meta.id);
       toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك؛ راجعه وصحّح ما أخطأت فيه القراءة');
@@ -1423,84 +1423,118 @@
   }
   function setupPagedReader() {
     paged = null;
-    $('bookBody').classList.remove('paged');
+    var body = $('bookBody');
+    body.classList.remove('paged');
     $('view-reader').classList.remove('paged');
     applyPagedZoom();
     if (!isPagedBook()) return;
-    var body = $('bookBody');
+
     if (isWriterBook()) {
-    /* كتبه المنضّدة قبل 1.17 فيها عنوان تلقائي «الصفحة ١» فوق
-       المحتوى وفي الفهرس: يُحذف عند الفتح بلا إعادة تنضيد */
-    body.querySelectorAll('section.writer-chapter > h2.ch').forEach(function (h) {
-      if (/^الصفحة\s*[٠-٩0-9]+$/.test(h.textContent.replace(/✦/g, '').trim())) h.remove();
-    });
-    body.querySelectorAll('.toc li').forEach(function (li) {
-      if (/^الصفحة\s*[٠-٩0-9]+$/.test(li.textContent.trim())) li.remove();
-    });
-    /* غلاف منضّد قبل 1.29 يتصلح عند الفتح: العنوان أولًا ثم
-       «من تأليف الكاتب» وتحتها اسم الكاتب، و«نسخة منضدة» تُحذف */
-    var frame = body.querySelector('.cover .frame');
-    if (frame) {
-      var note = frame.querySelector('.note');
-      if (note) note.remove();
-      var h1 = frame.querySelector('h1'), kicker = frame.querySelector('.kicker'),
-        author = frame.querySelector('.author'), orns = frame.querySelectorAll('.orn');
-      /* «العنوان» زيتونية فوق عنوان الكتاب مباشرة أعلى الغلاف
-         (1.31): غلاف 1.30 كانت فيه قبل العنوان فيدفعها نقل
-         العنوان لأول الغلاف تحت الزخرفة كما في لقطة Hilal،
-         فالترتيب يُفرض كاملًا: هي أولًا ثم العنوان بعدها */
-      var label = frame.querySelector('.cover-label');
-      if (h1 && !label) {
-        label = document.createElement('div');
-        label.className = 'cover-label';
-        label.textContent = 'العنوان';
+      body.querySelectorAll('section.writer-chapter > h2.ch').forEach(function (h) {
+        if (/^الصفحة\s*[٠-٩0-9]+$/.test(h.textContent.replace(/✦/g, '').trim())) h.remove();
+      });
+      body.querySelectorAll('.toc li').forEach(function (li) {
+        if (/^الصفحة\s*[٠-٩0-9]+$/.test(li.textContent.trim())) li.remove();
+      });
+      var frame = body.querySelector('.cover .frame');
+      if (frame) {
+        var note = frame.querySelector('.note');
+        if (note) note.remove();
+        var h1 = frame.querySelector('h1'), kicker = frame.querySelector('.kicker'),
+          author = frame.querySelector('.author'), orns = frame.querySelectorAll('.orn');
+        var label = frame.querySelector('.cover-label');
+        if (h1 && !label) {
+          label = document.createElement('div');
+          label.className = 'cover-label';
+          label.textContent = 'العنوان';
+        }
+        if (label) {
+          label.style.cssText = 'color:#6b7c2e;font-size:1.05rem;margin-bottom:.2rem';
+          frame.insertBefore(label, frame.firstChild);
+        }
+        if (h1 && label) label.after(h1);
+        else if (h1) frame.insertBefore(h1, frame.firstChild);
+        if (kicker && author) frame.insertBefore(kicker, author);
+        if (orns.length && h1) h1.after(orns[0]);
       }
-      if (label) {
-        label.style.cssText = 'color:#6b7c2e;font-size:1.05rem;margin-bottom:.2rem';
-        frame.insertBefore(label, frame.firstChild);
-      }
-      if (h1 && label) label.after(h1);
-      else if (h1) frame.insertBefore(h1, frame.firstChild);
-      if (kicker && author) frame.insertBefore(kicker, author);
-      if (orns.length && h1) h1.after(orns[0]);
     }
-    }
-    var children = Array.prototype.slice.call(body.children)
+
+    /* لا نعامل الفصل كله كصفحة واحدة. نوزّع عناصر الفصل على صفحات
+       بارتفاع شاشة القارئ الفعلي، ونختبر كل إضافة قبل تثبيتها. */
+    var original = Array.prototype.slice.call(body.children)
       .filter(function (el) { return el.tagName !== 'STYLE'; });
-    if (!children.length) return;
-    var chapterNo = 0;
-    var pages = children.map(function (child, i) {
-      var page = document.createElement('div');
-      page.className = 'wpage';
-      page.dataset.idx = i;
-      body.insertBefore(page, child);
-      /* 1.20: المحتوى داخل منطقة ملاءمة فوق رقم الصفحة؛ المنطقة
-         تُقاس ويُصغَّر غلافها حتى يدخل المحتوى كله في ارتفاع
-         الصفحة، فلا تمرير لأسفل ولا رقم مختفٍ تحت الطية */
-      var fit = document.createElement('div');
-      fit.className = 'wpage-fit';
-      var scaleWrap = document.createElement('div');
-      scaleWrap.className = 'wpage-scale';
-      scaleWrap.appendChild(child);
-      fit.appendChild(scaleWrap);
-      page.appendChild(fit);
-      if (child.classList && child.classList.contains('writer-chapter') && child.style.backgroundColor)
-        page.style.background = child.style.backgroundColor;
-      chapterNo++;
-      var num = document.createElement('div');
-      num.className = 'wpage-num';
-      num.textContent = E.toArabicDigits(chapterNo);
-      page.appendChild(num);
-      return page;
-    });
+    if (!original.length) return;
     body.classList.add('paged');
     $('view-reader').classList.add('paged');
+
+    var pages = [], pageNo = 0, currentPage = null, currentFit = null,
+      currentWrap = null, currentContent = null;
+    function makePage(background) {
+      var page = document.createElement('div');
+      page.className = 'wpage';
+      page.dataset.idx = pageNo++;
+      if (background) page.style.background = background;
+      var fit = document.createElement('div');
+      fit.className = 'wpage-fit';
+      var wrap = document.createElement('div');
+      wrap.className = 'wpage-scale';
+      fit.appendChild(wrap);
+      page.appendChild(fit);
+      var num = document.createElement('div');
+      num.className = 'wpage-num';
+      num.textContent = E.toArabicDigits(pageNo);
+      page.appendChild(num);
+      body.appendChild(page);
+      pages.push(page);
+      currentPage = page; currentFit = fit; currentWrap = wrap;
+      currentContent = null;
+      return page;
+    }
+    function fitsCurrent() {
+      return currentWrap && currentFit &&
+        currentWrap.scrollHeight <= currentFit.clientHeight + 2 &&
+        currentWrap.scrollWidth <= currentFit.clientWidth + 2;
+    }
+    function appendWhole(el) {
+      makePage();
+      currentWrap.appendChild(el.cloneNode(true));
+      /* الغلاف والفهرس يحتفظان بتصميمهما، ويُصغّران فقط عند تجاوزهما. */
+    }
+    original.forEach(function (source) {
+      if (source.classList && source.classList.contains('writer-chapter')) {
+        var blocks = Array.prototype.slice.call(source.children)
+          .filter(function (el) { return el.tagName !== 'STYLE'; });
+        if (!blocks.length) return;
+        var chapterBg = source.style.backgroundColor || '';
+        var heading = blocks[0].tagName === 'H2' ? blocks.shift() : null;
+        makePage(chapterBg);
+        currentContent = source.cloneNode(false);
+        currentContent.innerHTML = '';
+        if (heading) currentContent.appendChild(heading.cloneNode(true));
+        currentWrap.appendChild(currentContent);
+        blocks.forEach(function (block) {
+          var clone = block.cloneNode(true);
+          currentContent.appendChild(clone);
+          if (!fitsCurrent() && currentContent.children.length > (heading ? 1 : 0) + 1) {
+            currentContent.removeChild(clone);
+            makePage(chapterBg);
+            currentContent = source.cloneNode(false);
+            currentContent.innerHTML = '';
+            currentContent.appendChild(clone);
+            currentWrap.appendChild(currentContent);
+          }
+        });
+      } else {
+        appendWhole(source);
+      }
+    });
+
+    /* إزالة المصدر بعد نجاح بناء النسخ، حتى لا تتكرر العناصر */
+    original.forEach(function (el) { if (el.parentNode === body) body.removeChild(el); });
     paged = { pages: pages, idx: 0, animating: false, neighbor: null,
               zoom: 1, tx: 0, ty: 0 };
     layoutPaged();
     fitPagedPages();
-    /* صور لم تكتمل أبعادها عند الفتح: إعادة ملاءمة عند تحميلها،
-       ومرة بعد استقرار التخطيط والخطوط */
     body.querySelectorAll('.wpage img').forEach(function (img) {
       if (!img.complete) img.addEventListener('load', fitPagedPages);
     });
@@ -2655,7 +2689,7 @@
           toast('أُضيف «' + root + '» إلى مكتبتك منضّدًا' +
             (chapters ? ' بفصوله ' + E.toArabicDigits(chapters) : '') +
             (capped ? ' — نُزّلت أول ٦٠٠ صفحة فرعية منه' : ''));
-          openBook(id);
+          openBook(id, { fromStart: true });
         }
       });
     });
