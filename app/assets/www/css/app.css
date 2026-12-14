@@ -210,7 +210,7 @@ button:disabled{opacity:.45}
 /* منطقة المحتوى: ما تبقّى من الصفحة فوق رقمها، والقرصة تحرّكها */
 #bookBody.paged .wpage-fit{flex:1 1 auto;min-height:0;width:100%;overflow:hidden;position:relative;transform-origin:center center;will-change:transform}
 /* غلاف الملاءمة: يُصغَّر قياسه حتى يدخل المحتوى كله في المنطقة */
-#bookBody.paged .wpage-scale{display:flow-root;transform-origin:top center}
+#bookBody.paged .wpage-scale{display:flow-root;box-sizing:border-box;width:100%;max-width:100%;min-width:0;transform-origin:top center;text-align:justify;overflow-wrap:anywhere}
 #bookBody.paged .cover{min-height:calc(100% - 2rem)}
 #bookBody.paged .wpage-num{flex:none;margin-top:auto;padding-top:.6rem;text-align:center;opacity:.55;font-size:.95em;position:relative;z-index:3;background:inherit;-webkit-user-select:none;user-select:none}
 #pagedZoomReset{position:fixed;bottom:26px;left:16px;z-index:66;
