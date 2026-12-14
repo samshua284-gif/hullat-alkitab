@@ -1048,7 +1048,7 @@
       var id = addBookToLibrary(book);
       if (window.Android && Android.pdfOcrDone) Android.pdfOcrDone(meta.id);
       toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك؛ راجعه وصحّح ما أخطأت فيه القراءة');
-      openBook(id);
+      openBook(id, { fromStart: true });
     })) { ocrConverting = null; closeSheet(); toast('قراءة الصفحات متاحة في تطبيق الهاتف'); }
   }
   /* شارة «الحجم الطبيعي · النسبة٪»: تظهر عند تغيّر الحجم تكبيرًا أو
