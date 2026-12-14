@@ -42,9 +42,9 @@ const book = { writer: true, title: 'مهجرا', author: 'هلال الدرعي
 const html = E.printBookHTML(book, 'desert');
 ok(page1.every(v => html.includes(v)) && page2.every(v => html.includes(v)),
    'أبيات الصفحتين كلها في HTML بآخر بيت في الأخيرة');
-ok(html.includes('@media screen{/*hullat151*/body.writer .cover') &&
-   html.includes('{height:auto !important;overflow:visible !important}'),
-   'قاعدة شاشة بلا سكربت (1.51): لا ارتفاع ثابت ولا قصّ في عارض HTML');
+ok(html.includes('/*hullat152*/') &&
+   html.includes('height:171mm !important') && /--s:0\.\d+/.test(html),
+   'ملاءمة مخبوزة بلا سكربت (1.52): صفحة واحدة كاملة لا قصّ ولا فصل صفحتين');
 ok(html.includes('window.innerWidth<200') &&
    html.includes('addEventListener("beforeprint",function(){fit(true);})') &&
    html.includes('document.body.style.width="116mm"'),
@@ -65,13 +65,12 @@ ok(html.includes('window.innerWidth<200') &&
   const last = secs[1], wrap = last.querySelector('.pfit');
   ok(!!wrap && page2.every(v => wrap.textContent.includes(v)),
      'الصفحة الأخيرة كاملة بكل أبياتها حتى آخر بيت');
-  ok(wrap.style.transform === '' &&
-     last.getAttribute('data-printfit') === '1',
-     'لا تصغير على الشاشة فلا نصف نص مفقود');
-  const cs = w.getComputedStyle(last);
-  ok(cs.height === 'auto' || cs.overflow === 'visible' ||
-     html.includes('screenfit body.writer section.writer-chapter'),
-     'ارتفاع الصفحة الأخيرة حرّ على الشاشة تطول بمحتواها');
+  ok(last.getAttribute('data-printfit') === 'baked' &&
+     /--s:0\.\d+/.test(last.getAttribute('style')),
+     'تصغير مخبوز في الصفحة الأخيرة فلا نصف نص مفقود ولا فصل صفحتين');
+  ok(html.includes('section.writer-chapter[data-printfit]') &&
+     html.includes('height:171mm !important'),
+     'ارتفاع الصفحة الأخيرة صفحة واحدة ١٧١مم بمحتواها المصغّر كله');
 
   /* مسار PDF: WebView الحفظ بعرض ١px — التصغير يعود كما كان */
   const dim = (el, prop, v) =>

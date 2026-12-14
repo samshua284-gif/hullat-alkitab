@@ -399,6 +399,112 @@
       body + '</body></html>';
   }
 
+  /* ملاءمة مخبوزة في HTML نفسه (1.52): شكوى Hilal أن ملف HTML
+     يفصل أبيات الصفحة الواحدة إلى صفحتين — إصلاح 1.51 جعل الصفحة
+     تطول بمحتواها فلا يُقصّ بيت، لكن عارضه يصفح بارتفاع ثابت
+     فانقسمت «لاتتبع النفس» صفحتين. الحل بلا اعتماد على سكربت
+     العارض: عند الحفظ نقدّر ارتفاع محتوى كل صفحة كاتب تقديرًا
+     متحفظًا (أكبر من الحقيقي بهامش أمان) ونخبز تصغيره في HTML
+     نفسه — خط الصفحة وعنوانها وصورتها وهوامشها تُصغّر بنسبة
+     محسوبة (--s) تصغيرَ تخطيط حقيقيًا لا تحويلًا بصريًا يقصّه
+     تصفيح بعض العارضات، وقسم بارتفاع صفحة واحدة ١٧١مم — فيدخل كل
+     المحتوى صفحة واحدة كاملة كما PDF، في عارض يصفح بقواعد
+     الطباعة أو الشاشة ولو عطّل السكربت. السكربت المحقون يبقى
+     تحسينًا يقيس بدقة إن شغّله العارض. */
+  function stripTags(s) {
+    return String(s || '').replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  }
+  /* تقدير ارتفاع محتوى صفحة كاتب بالبكسل عند عرض ١٠٤مم (٣٩٣px):
+     عنوان وصورة مقيدة ٣٨مم وتعليقها وأبيات وفقرات، بتباعدات
+     الطباعة نفسها المفروضة على الشاشة والطباعة معًا في الحقن */
+  function estimateWriterPage(inner, attrs) {
+    var styleM = String(attrs || '').match(/style="([^"]*)"/);
+    var style = styleM ? styleM[1] : '';
+    var fsM = style.match(/font-size:\s*([\d.]+)rem/);
+    var fontPx = fsM ? parseFloat(fsM[1]) * 16 : 19.52;
+    var ptsM = style.match(/--pts:\s*([\d.]+)px/);
+    var pts = ptsM ? parseFloat(ptsM[1]) : 24;
+    var W = 393;
+    function cpl(f) { return Math.max(8, Math.floor(W / (0.52 * f))); }
+    function textLines(text, f) {
+      var lines = 0;
+      String(text).split('\n').forEach(function (ln) {
+        lines += Math.max(1, Math.ceil(ln.trim().length / cpl(f)));
+      });
+      return lines;
+    }
+    var h = 0, m;
+    var rest = String(inner || '');
+    /* العنوان ونجومه */
+    m = rest.match(/<h2[^>]*>([\s\S]*?)<\/h2>/);
+    if (m) {
+      var titleText = stripTags(m[1]).replace(/[✦❁]/g, '').trim();
+      h += Math.max(1, Math.ceil(titleText.length / cpl(pts))) * pts * 1.7 + 26;
+      rest = rest.replace(m[0], '');
+    }
+    /* الصور وتعليقاتها: الصورة مقيدة الارتفاع ٣٨مم (١٤٤px) */
+    rest = rest.replace(/<figure[^>]*>([\s\S]*?)<\/figure>/g, function (all, fig) {
+      if (/<img/.test(fig)) h += 144 + 13;
+      var cap = fig.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/);
+      if (cap) h += textLines(stripTags(cap[1]), fontPx * 0.9) *
+        fontPx * 0.9 * 1.72 + 7;
+      return '';
+    });
+    /* الأبيات: كل span بيت بتباعد ١.٩ */
+    rest = rest.replace(/<div class="verse">([\s\S]*?)<\/div>/g, function (all, v) {
+      var spans = v.match(/<span>([\s\S]*?)<\/span>/g) || [v];
+      spans.forEach(function (sp) {
+        h += textLines(stripTags(sp), fontPx) * fontPx * 1.9;
+      });
+      h += 26;
+      return '';
+    });
+    /* خاتمة الصفحة ❁ ❁ ❁ */
+    if (/class="end"/.test(rest)) { h += 38; rest = rest.replace(/<div class="end">[\s\S]*?<\/div>/, ''); }
+    /* الفقرات بتباعد ٢.٠٥ */
+    rest.replace(/<p[^>]*>([\s\S]*?)<\/p>/g, function (all, p) {
+      h += textLines(stripTags(p), fontPx) * fontPx * 2.05 + 13;
+      return '';
+    });
+    /* ما بقي من نص عارٍ أو عناصر قائمة */
+    var leftover = stripTags(rest.replace(/<div class="pnum">[\s\S]*?<\/div>/, '')).trim();
+    if (leftover) h += textLines(leftover, fontPx) * fontPx * 2.05 + 13;
+    /* هامش أمان ١٠٪: التقدير أكبر من الحقيقي فلا يُقصّ بيت،
+       والمتاح ٥٦٠px من ١٧١مم بعد الحشو وموضع الرقم */
+    var natural = h * 1.10;
+    var scale = natural > 0 ? Math.min(1, 560 / natural) : 1;
+    return { natural: natural, fontPx: fontPx,
+      scale: Math.round(scale * 1000) / 1000 };
+  }
+  /* خبز الملاءمة في كل قسم كاتب: غلاف مصغّر محسوب ورقم صفحة
+     موجود في الملف نفسه لا ينتظر سكربتًا */
+  function bakeWriterPageFit(html) {
+    var idx = 0;
+    return String(html).replace(
+      /<section class="writer-chapter"([^>]*)>([\s\S]*?)<\/section>/g,
+      function (all, attrs, inner) {
+        idx++;
+        if (/class="pfit"/.test(inner)) return all;
+        var pnumM = inner.match(/<div class="pnum">[\s\S]*?<\/div>/);
+        var pnum = pnumM ? pnumM[0]
+          : '<div class="pnum">' + toArabicDigits(idx) + '</div>';
+        var body = pnumM ? inner.replace(pnumM[0], '') : inner;
+        var est = estimateWriterPage(body, attrs);
+        var vars = '--s:' + est.scale + ';--wfs:' + est.fontPx + 'px;';
+        var newAttrs = /style="[^"]*"/.test(attrs)
+          ? attrs.replace(/style="([^"]*)"/, 'style="$1;' + vars + '"')
+          : attrs + ' style="' + vars + '"';
+        if (!/data-printfit/.test(newAttrs))
+          newAttrs += ' data-printfit="baked"';
+        return '<section class="writer-chapter"' + newAttrs + '>' +
+          '<div class="pfit" style="width:104mm;margin:0 auto">' +
+          body + '</div>' + pnum + '</section>';
+      });
+  }
+
   /* HTML جاهز لحفظ PDF كالتنضيد (1.22): قواعد الطباعة نفسها تُحقن
      فوق أي نسخة قديمة (كتاب كاتب منضّد قبل 1.22 بلا body.writer ولا
      أرقام صفحات يتصلح عند التصدير)، وسكربت ملاءمة يفرض تخطيط
@@ -417,12 +523,12 @@
       ? html.replace('</head>', noDropCap + '</head>')
       : noDropCap + html;
     if (html.indexOf('writer-chapter') < 0) return html;
-    /* نسخة سبق حقنها بإصلاح 1.51 (HTML محفوظ أعيد تصديره): لا
-       حقن مكرر. أما حقن ما قبل 1.51 فلا يمنع: إصلاح الشاشة فيه
-       كان معلّقًا بسكربت يضيف أصنافًا، فعارض لا يشغّل سكربت
-       بقي يقصّ الصفحة الأخيرة (شكوى Hilal بعد 1.49) — يُحقن
-       الجديد فوقه فيغلبه. */
-    if (html.indexOf('hullat151') >= 0) return html;
+    /* نسخة سبق حقنها بإصلاح 1.52 (HTML محفوظ أعيد تصديره): لا
+       حقن مكرر. أما حقن ما قبل 1.52 فلا يمنع: صفحة 1.51 تطول
+       بمحتواها فيفصلها عارض Hilal صفحتين (شكواه) — يُحقن الجديد
+       فوقه بقواعد أقوى فيغلبه، وتُخبز الملاءمة في أقسامه. */
+    if (html.indexOf('hullat152') >= 0) return html;
+    html = bakeWriterPageFit(html);
     var fitRules = PRINT_RULES.map(function (r) {
       return r[0].split(',').map(function (sel) {
         return 'html.printfit ' + sel.trim();
@@ -433,26 +539,61 @@
          خاطئ، فإذا اتسع التخطيط للطباعة كبرت الصورة وخرج آخر
          بيتين عن الصفحة وقصّهما overflow (1.48، لقطتا Hilal) */
       '\nhtml.printfit body{max-width:116mm;margin:0 auto}' +
-      /* شاشة عارض HTML الخارجي (1.49): هندسة الطباعة (ارتفاع ثابت
-         ١٧١مم وقصّ ما زاد) كانت تُفرض على الشاشة أيضًا والقياس
-         بعرض ١١٦مم أوسع من الهاتف، فالصفحة الأخيرة الأطول
-         («لاتتبع النفس») قُصّ نصف نصها بينما الأولى الأقصر كاملة
-         (لقطة Hilal). على الشاشة لا قصّ أبدًا: الصفحة تطول
-         بمحتواها كله ورقمها تحتها، والهندسة الثابتة للطباعة
-         وحدها حيث عرضها الحقيقي ١١٦مم. */
-      /* 1.51: قواعد الشاشة بلا صنف ولا سكربت أصلًا وبأولوية
-         قصوى — HTML المحفوظ كامل في أي عارض ولو عطّل السكربت:
-         لا ارتفاع ثابت ولا قصّ، الصفحة تطول بمحتواها، ورقمها
-         تحتها في دائرة بيضاء صغيرة. سكربت حفظ PDF وحده يتجاوزها
-         inline بأولوية قصوى أثناء قياسه. */
-      '\n@media screen{/*hullat151*/body.writer .cover,' +
-      'body.writer .toc,body.writer section.writer-chapter' +
-      '{height:auto !important;overflow:visible !important}' +
-      'body.writer section.writer-chapter{min-height:0 !important}' +
-      'body.writer .pnum{display:block;position:static;' +
-      'margin:.6rem auto 0;width:1.9em;height:1.9em;line-height:1.9em;' +
-      'border-radius:50%;background:#ffffff;border:1px solid #c9a227;' +
-      'color:#3d2a17;text-align:center;font-size:11pt}}';
+      /* 1.52: هندسة صفحة واحدة في الشاشة والطباعة معًا وبلا
+         سكربت — القسم بارتفاع ١٧١مم وحشو الطباعة نفسه، ومحتواه
+         في غلاف .pfit مصغّر بالقياس المخبوز (--s) فيدخل كله
+         صفحة واحدة بأبياته كلها، لا قصّ (1.49) ولا فصل صفحتين
+         (1.51). تباعدات الأبيات وقيد الصورة مفروضة في الوسطين
+         حتى يطابق التقدير المخبوز التخطيط الفعلي. */
+      '\n/*hullat152*/body.writer section.writer-chapter[data-printfit]' +
+      '{height:171mm !important;min-height:0 !important;' +
+      'overflow:hidden !important;position:relative;box-sizing:border-box;' +
+      'max-width:116mm;margin:0 auto 1rem;' +
+      'padding:5mm 6mm 11mm !important;' +
+      'page-break-after:always;break-after:page}' +
+      '\nbody.writer section.writer-chapter[data-printfit]:last-of-type' +
+      '{page-break-after:auto;break-after:auto}' +
+      '\nbody.writer .pfit{width:104mm;margin:0 auto}' +
+      /* التصغير المخبوز تخطيطي: خط المتن والعنوان والصورة
+         والهوامش بنسبة --s نفسها، فيقصر صندوق المحتوى فعلًا
+         ويدخل صفحة واحدة في أي تصفيح، لا تحويل بصري وحده */
+      '\nbody.writer section.writer-chapter[data-printfit]' +
+      '{font-size:calc(var(--wfs,19.52px) * var(--s,1)) !important}' +
+      '\nbody.writer section.writer-chapter[data-printfit] h2.ch' +
+      '{margin:0 0 calc(.6rem * var(--s,1));' +
+      'font-size:calc(24px * var(--s,1));' +
+      'page-break-before:auto;break-before:auto}' +
+      '\nbody.writer section.writer-chapter[data-printfit] h2.ch.ptitle' +
+      '{font-size:calc(var(--pts,28px) * var(--s,1)) !important}' +
+      '\nbody.writer section.writer-chapter[data-printfit] h2.ch .orn' +
+      '{font-size:calc(.75rem * var(--s,1))}' +
+      '\nbody.writer section.writer-chapter figure{' +
+      'margin:calc(.4rem * var(--s,1)) 0}' +
+      '\nbody.writer section.writer-chapter figure img{' +
+      'width:auto !important;' +
+      'max-height:calc(38mm * var(--s,1)) !important;' +
+      'max-width:calc(100% * var(--s,1));object-fit:contain}' +
+      '\nbody.writer section.writer-chapter figcaption{line-height:1.72}' +
+      '\nbody.writer section.writer-chapter .verse{line-height:1.9;' +
+      'margin:calc(.8rem * var(--s,1)) 0}' +
+      '\nbody.writer section.writer-chapter p{' +
+      'margin-bottom:calc(.8rem * var(--s,1))}' +
+      '\nbody.writer section.writer-chapter .end{' +
+      'margin-top:calc(.5rem * var(--s,1));' +
+      'font-size:calc(.85rem * var(--s,1))}' +
+      '\nbody.writer .pnum{display:block;position:absolute;bottom:3mm;' +
+      'left:0;right:0;margin:0 auto;width:1.9em;height:1.9em;' +
+      'line-height:1.9em;border-radius:50%;background:#ffffff;' +
+      'border:1px solid #c9a227;color:#3d2a17;text-align:center;' +
+      'font-size:11pt;z-index:2}' +
+      /* شاشة أضيق من ١٢٤مم: الصفحة كلها تصغّر بنسبة عرض الشاشة
+         بوحدات الحاوية إن دعمها العارض، فلا يخرج حرف عن الجانبين */
+      '\n@media screen{@supports (width:1cqw){' +
+      'body{container-type:inline-size}' +
+      'body.writer section.writer-chapter[data-printfit]' +
+      '{height:calc(171mm * min(1,100cqw / 124mm)) !important}' +
+      'body.writer .pfit{transform:scale(calc(var(--s,1) * ' +
+      'min(1,100cqw / 124mm))) !important}}}';
     /* كتاب منضّد قبل 1.30: متن صفحاته بلون قسمها صراحة في PDF،
        وتعليق الصورة كان بلون بني مضمّن فيغلبه الإرث القوي */
     var bodyRules = '\nsection.writer-chapter p,section.writer-chapter .verse,' +
@@ -480,28 +621,48 @@
       'var n=document.createElement("div");n.className="pnum";' +
       'n.textContent=String(i+1).replace(/[0-9]/g,function(d){return "٠١٢٣٤٥٦٧٨٩"[+d];});' +
       'secs[i].appendChild(n);}}' +
-      /* الملاءمة (1.48/1.49): وضعان لا يختلطان. طباعةً — WebView
-         حفظ PDF المرفق بـ١px أو حدث ما قبل الطباعة — القياس بعرض
-         الطباعة ١١٦مم حتمًا وقيد ارتفاع الصورة يبقى وهامش أمان
-         ٣٪، فلا بيت يُقصّ في PDF. وشاشةً في عارض HTML الخارجي لا
-         تصغير ولا قصّ: الصفحة تطول بمحتواها كله (screenfit)،
-         فالصفحة الأخيرة الأطول تظهر كاملة كما الأولى. إعادة
-         القياس عند تحميل الصور والخطوط وتغيّر الحجم. */
+      /* الملاءمة (1.52): الملاءمة المخبوزة في الملف تعمل بلا هذا
+         السكربت أصلًا؛ وإن شغّله العارض قاس بدقة: طباعةً — WebView
+         حفظ PDF المرفق بـ١px أو ما قبل الطباعة — بعرض ١١٦مم
+         حتمًا، وشاشةً بعرض القسم الفعلي وارتفاعه، فيدخل المحتوى
+         كله صفحة واحدة بأبياته كلها في الحالين. إعادة القياس عند
+         تحميل الصور والخطوط وتغيّر الحجم. */
       'function ensureWrap(el){var wrap=el.querySelector(":scope > .pfit");' +
       'if(!wrap){wrap=document.createElement("div");wrap.className="pfit";' +
       'Array.prototype.slice.call(el.childNodes).forEach(function(nd){' +
       'if(!(nd.classList&&nd.classList.contains("pnum")))wrap.appendChild(nd);});' +
       'el.insertBefore(wrap,el.firstChild);}return wrap;}' +
       'function fit(pm){var printMode=pm===true||window.innerWidth<200;' +
-      /* printfit للطباعة وحدها (1.51): على الشاشة لا هندسة طباعة
-         أصلًا، وقواعد الشاشة الكاملة تعمل بلا هذا السكربت */
       'document.documentElement.classList.toggle("printfit",printMode);' +
       'document.documentElement.classList.toggle("screenfit",!printMode);' +
-      'if(!printMode){document.querySelectorAll(".cover,.toc,section.writer-chapter")' +
-      '.forEach(function(el){var wrap=ensureWrap(el);wrap.style.transform="";' +
-      'el.style.removeProperty("height");el.style.removeProperty("overflow");' +
-      'wrap.querySelectorAll("img").forEach(function(im){im.style.maxHeight="";});' +
-      'el.setAttribute("data-printfit","1");});return;}' +
+      /* شاشةً (1.52): قياس دقيق لكل قسم كاتب على ارتفاع صفحته
+         وعرضه الفعليين فيصغّر محتواه ليدخل صفحة واحدة كاملة؛
+         الغلاف والفهرس بلا تصغير. إن لم يقس العارض (أبعاد صفر)
+         بقيت الملاءمة المخبوزة كما هي. */
+      'if(!printMode){document.querySelectorAll(".cover,.toc")' +
+      '.forEach(function(el){var w0=el.querySelector(":scope > .pfit");' +
+      'if(w0)w0.style.transform="";});' +
+      'document.querySelectorAll("section.writer-chapter")' +
+      '.forEach(function(el){var wrap=ensureWrap(el);' +
+      'el.style.removeProperty("height");' +
+      'el.style.removeProperty("overflow");' +
+      'wrap.querySelectorAll("img").forEach(function(im){' +
+      'im.style.maxHeight="38mm";' +
+      'if(!im.complete)im.addEventListener("load",function(){fit(pm);});});' +
+      'wrap.style.transform="none";' +
+      'var cs=getComputedStyle(el);' +
+      'var availH=el.clientHeight-(parseFloat(cs.paddingTop)||0)-' +
+      '(parseFloat(cs.paddingBottom)||0)-10;' +
+      'var availW=el.clientWidth-(parseFloat(cs.paddingLeft)||0)-' +
+      '(parseFloat(cs.paddingRight)||0);' +
+      'var natH=Math.max(wrap.scrollHeight||0,wrap.offsetHeight||0);' +
+      'var natW=Math.max(wrap.scrollWidth||0,wrap.offsetWidth||0);' +
+      'if(availH<=0||availW<=0||!natH||!natW){' +
+      'wrap.style.transform="";return;}' +
+      'var s=Math.min(1,availH/natH,availW/natW);if(s<1)s*=0.99;' +
+      'wrap.style.transformOrigin="top center";' +
+      'wrap.style.transform=s<1?"scale("+s+")":"";' +
+      'el.setAttribute("data-printfit",s);});return;}' +
       'var bw=document.body.style.width;document.body.style.width="116mm";' +
       'document.querySelectorAll(".cover,.toc,section.writer-chapter").forEach(function(el){' +
       /* فرض ارتفاع الطباعة وقصّها مؤقتًا inline بأولوية قصوى
@@ -558,6 +719,7 @@
     toArabicDigits: toArabicDigits, parseText: parseText,
     renderBookHTML: renderBookHTML, bookCSS: bookCSS, bookToText: bookToText,
     printBookHTML: printBookHTML, printFitHTML: printFitHTML,
+    estimateWriterPage: estimateWriterPage, bakeWriterPageFit: bakeWriterPageFit,
     headingOf: headingOf, hadithOf: hadithOf, isVerseLine: isVerseLine,
     renderInline: renderInline, isValidUrl: isValidUrl
   };

@@ -34,12 +34,12 @@ const book = { writer: true, title: 'مهجرا', author: 'هلال الدرعي
 const html = E.printBookHTML(book, 'desert');
 
 /* بلا سكربت أصلًا: قواعد الشاشة نفسها لا قصّ فيها */
-ok(html.includes('@media screen{/*hullat151*/body.writer .cover') &&
-   html.includes('{height:auto !important;overflow:visible !important}') &&
-   html.includes('body.writer section.writer-chapter{min-height:0 !important}'),
-   'قواعد شاشة بلا صنف ولا سكربت: لا ارتفاع ثابت ولا قصّ');
-ok(!/height:171mm;overflow:hidden/.test(html.replace(/setProperty\("height","171mm"/g, '')),
-   'لا ارتفاع طباعة ثابت مع قصّ في CSS نفسه');
+ok(html.includes('/*hullat152*/') &&
+   html.includes('height:171mm !important') && /--s:0\.\d+/.test(html),
+   'ملاءمة مخبوزة بلا سكربت (1.52): صفحة واحدة كاملة لا قصّ ولا فصل');
+ok(html.includes('overflow:hidden !important') &&
+   html.includes('font-size:calc(var(--wfs,19.52px) * var(--s,1))'),
+   'قصّ الصفحة الواحدة مع تصغير مخبوز يدخل المحتوى كله قبل القصّ');
 ok(html.includes('min-height:171mm;overflow:visible'),
    'قواعد الطباعة تطول بالمحتوى فحتى التصفيح بلا سكربت كامل');
 ok(page2.every(v => html.includes(v)), 'أبيات الأخيرة كلها في HTML بآخر بيت');
@@ -68,17 +68,15 @@ ok(!dNo.documentElement.classList.contains('printfit') &&
    'لا صنف طباعة ولا ارتفاع مضمّن يخفي نصًا بلا سكربت');
 
 /* إعادة تصدير HTML محفوظ قبل 1.51: يُحقن الإصلاح فوقه */
-const oldSaved = html.replace(/\/\*hullat151\*\//g, '')
-  .replace('{height:auto !important;overflow:visible !important}',
-           '{height:auto;overflow:visible}');
+const oldSaved = E.renderBookHTML(book, 'desert').replace('</body>',
+  '<style>/*hullat151*/body.writer section.writer-chapter' +
+  '{height:auto !important;overflow:visible !important}</style></body>');
 const refixed = E.printFitHTML(oldSaved);
-ok(refixed.includes('hullat151') &&
-   refixed.includes('{height:auto !important;overflow:visible !important}'),
-   'HTML محفوظ قبل 1.51 يتصلح عند إعادة تصديره');
-ok(E.printFitHTML(html).includes('hullat151') &&
-   (E.printFitHTML(html).match(/hullat151/g) || []).length ===
-   (html.match(/hullat151/g) || []).length,
-   'إعادة تصدير HTML 1.51 لا تحقن مرتين');
+ok(refixed.includes('hullat152') && /--s:0\.\d+/.test(refixed),
+   'HTML محفوظ قبل 1.52 تُخبز ملاءمته عند إعادة تصديره');
+ok((E.printFitHTML(html).match(/hullat152/g) || []).length ===
+   (html.match(/hullat152/g) || []).length,
+   'إعادة تصدير HTML 1.52 لا تحقن مرتين');
 
 (async () => {
   /* بسكربت على شاشة هاتف: لا printfit ولا هندسة طباعة */
@@ -114,8 +112,8 @@ ok(E.printFitHTML(html).includes('hullat151') &&
   Object.defineProperty(w, 'innerWidth', { value: 390, configurable: true });
   w.dispatchEvent(new w.Event('resize'));
   ok(!last.style.height && !last.style.overflow &&
-     wrap.style.transform === '',
-     'عودة الشاشة ترفع هندسة الطباعة المؤقتة');
+     wrap.style.transform.includes('scale('),
+     'عودة الشاشة ترفع فرض الطباعة وتبقى ملاءمة الصفحة الواحدة');
 
   console.log(fail ? fail + ' FAIL' : 'ALL PASS');
   process.exit(fail ? 1 : 0);
