@@ -1,4 +1,6 @@
-/* اختبار 1.2: قرصة تكبير/تصغير الخط، ونقرة بلا تحديد، وضغط مطوّل للتحديد */
+/* اختبار 1.2 محدّث 1.69: قرصة تكبير/تصغير الصفحة نفسها كالمستورد
+   (كانت خطًا فاختفت الكتابة وقفزت الصفحات)، والخط من المنزلق،
+   ونقرة بلا تحديد، وضغط مطوّل للتحديد */
 const fs = require('fs');
 const path = require('path');
 const { JSDOM } = require(process.env.HOME + '/workspace/hullat-alkitab-app/deps/node_modules/jsdom');
@@ -59,12 +61,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   touch('touchstart', two(100));
   const mv = touch('touchmove', two(150));
   ok(mv.defaultPrevented, 'حركة القرصة ممنوعة من تمرير/تحديد الصفحة');
-  ok(fontPx() === 30, 'قرصة التكبير رفعت الخط إلى 30px (150٪)');
+  ok(w.HullatApp.getPaged().zoom === 1.5 && fontPx() === 20,
+    'قرصة التكبير كبّرت الصفحة ×١٫٥ ولم تمسّ الخط');
   ok(d.getElementById('pinchBadge').classList.contains('on'), 'مؤشر النسبة ظاهر أثناء القرصة');
   ok(d.getElementById('pinchBadge').textContent.includes('١٥٠'), 'المؤشر يعرض ١٥٠٪');
   touch('touchend', [two(150)[0]], [two(150)[1]]);
-  ok(savedFont() === 30, 'حجم الخط بعد القرصة حُفظ في الإعدادات');
-  ok(+d.getElementById('fontRange').value === 30, 'منزلق الإعدادات متزامن مع القرصة');
+  ok(fontPx() === 20 && +d.getElementById('fontRange').value === 20,
+    'الخط ومنزلقه بقيا كما هما بعد قرصة الصفحة');
 
   // النقرة التالية للقرصة لا تبدّل الشريط
   body.querySelector('p.hadith').click();
@@ -75,16 +78,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   touch('touchstart', two(200));
   touch('touchmove', two(40));
   touch('touchend', [two(40)[0]], [two(40)[1]]);
-  ok(fontPx() === 14, 'قرصة التصغير توقفت عند الحد الأدنى 14px (70٪)');
-  ok(savedFont() === 14, 'الحد الأدنى حُفظ');
+  ok(w.HullatApp.getPaged().zoom === 0.7, 'قرصة التصغير توقفت عند ٧٠٪ من الصفحة');
 
   // قرصة تكبير شديدة تُقصّ عند 220٪
   await sleep(500);
   touch('touchstart', two(50));
   touch('touchmove', two(400));
   touch('touchend', [two(400)[0]], [two(400)[1]]);
-  ok(fontPx() === 44, 'قرصة التكبير توقفت عند الحد الأعلى 44px (220٪)');
-  ok(d.getElementById('pinchBadge').textContent.includes('٢٢٠'), 'المؤشر يعرض ٢٢٠٪');
+  ok(w.HullatApp.getPaged().zoom === 4, 'قرصة التكبير توقفت عند ×٤ كالمستورد');
+  ok(d.getElementById('pinchBadge').textContent.includes('٤٠٠'), 'المؤشر يعرض ٤٠٠٪');
 
   // المنزلق يحرّك الخط نفسه ويحفظ
   const range = d.getElementById('fontRange');

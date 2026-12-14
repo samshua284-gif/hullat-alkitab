@@ -152,10 +152,10 @@ function swipe(w, el, dx) {
   const pagesBefore = paged().pages.length;
   pinchEv('touchstart', 100); pinchEv('touchmove', 150);
   pinchEv('touchend', 0); await sleep(30);
-  ok(parseFloat(body.style.getPropertyValue('font-size')) === 30 &&
-     paged().pages.length > pagesBefore,
-     'القرصة كبّرت الخط وأعادت التصفيح بصفحات أكثر: ' +
-     pagesBefore + ' ← ' + paged().pages.length);
+  /* 1.69: القرصة تكبّر الصفحة نفسها كالمستورد، لا خط ولا تصفيح */
+  ok(paged().zoom === 1.5 && paged().pages.length === pagesBefore &&
+     parseFloat(body.style.getPropertyValue('font-size')) === 20,
+     'القرصة كبّرت الصفحة ×١٫٥ وبقي الخط وعدد الصفحات: ' + pagesBefore);
   pinchEv('touchstart', 150); pinchEv('touchmove', 100);
   pinchEv('touchend', 0); await sleep(30);
 

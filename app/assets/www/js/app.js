@@ -2192,7 +2192,13 @@
         pagedSwipe = null;
         layoutPaged();
       }
-      if (typeof paged !== 'undefined' && paged && paged.writer) {
+      /* 1.69: قرصة كل كتاب منضّد — كاتب وغير كاتب — تكبّر الصفحة
+         نفسها كالمستورد تمامًا. قبلها كانت قرصة غير الكاتب تغيّر
+         حجم الخط: ملاءمة الصفحة تصغّرها بقدر ما كبر الخط فتختفي
+         الكتابة أو تصغر بدل أن تكبر، وعند رفع الإصبع إعادة تصفيح
+         الكتاب كله بمرساة قد تقفز لصفحة أخرى، وكل قرصة تالية
+         تتراكم فوقها. حجم الخط يبقى من منزلق الإعدادات وحده */
+      if (typeof paged !== 'undefined' && paged) {
         var mid0 = touchMid(ev.touches);
         var page0 = paged.pages[paged.idx];
         var fit0 = page0 && page0.querySelector('.wpage-fit');
@@ -2253,7 +2259,7 @@
         showPagedZoomBadge();
         /* 1.68: الإصبع الباقي يكمل سحب المكبّرة من موضعه */
         if (paged.zoom > 1 && ev.touches && ev.touches.length === 1)
-          pagedSwipe = { t: ev.timeStamp || Date.now(),
+          pagedSwipe = { t: ev.timeStamp || Date.now(), fromPinch: true,
             x: ev.touches[0].clientX, y: ev.touches[0].clientY,
             dragging: false, dir: 0, dx: 0, pan: true,
             tx: paged.tx, ty: paged.ty, overX: 0,
@@ -2989,6 +2995,11 @@
     }
   }, { passive: false });
   function endPagedSwipe(ev) {
+    /* 1.69: سحب الإصبع الباقي بعد القرصة وُلد في حدث رفع الإصبع
+       الأول نفسه (endTouch قبل هذا المعالج)؛ كان هذا المعالج يقتله
+       في الحدث ذاته فلا يتحرك المكبّر بإصبع واحد بعد القرصة */
+    if (pagedSwipe && pagedSwipe.fromPinch &&
+        ev.touches && ev.touches.length === 1) return;
     if (!pagedSwipe || !paged) { pagedSwipe = null; return; }
     var sw = pagedSwipe; pagedSwipe = null;
     var t = ev.changedTouches && ev.changedTouches[0];
@@ -4241,6 +4252,14 @@
   });
   $('fontRange').addEventListener('input', function () {
     applyFontSize(+this.value, true);
+  });
+  /* 1.69: القرصة صارت تكبير صفحة، فحجم الخط من المنزلق وحده؛
+     عند انتهاء تحريكه يُعاد تصفيح غير الكاتب بقياسه الجديد مع
+     بقاء موضعه، فلا تصغّره الملاءمة رجوعًا كما كان يحدث */
+  $('fontRange').addEventListener('change', function () {
+    if (typeof paged !== 'undefined' && paged && !paged.writer &&
+        currentView === 'reader')
+      setupPagedReader(true);
   });
   /* مجلد حفظ الكتب PDF (1.27): يُعرض الحالي في الإعدادات ويُغيَّر
      باختيار واحد يُحفظ بإذنه الدائم، فتُحفظ الكتب بعده تلقائيًا
