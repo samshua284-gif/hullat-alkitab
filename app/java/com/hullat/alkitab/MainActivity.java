@@ -69,6 +69,8 @@ public class MainActivity extends Activity {
     private String pendingFolderCb; // تغيير مجلد الحفظ من الإعدادات (1.27)
     private WebView pdfSaveWeb; // يبقى حيًا حتى يكتمل توليد PDF وحفظه (1.26)
     private volatile boolean ocrCancelled = false;
+    /* 1.67: تنازل قراءة الصور عند فتح كتاب أثناء التحويل الخلفي */
+    private volatile long ocrPauseUntil = 0;
     private boolean immersiveBars = false; // أشرطة النظام مخفية في القراءة الصافية
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -1091,6 +1093,13 @@ public class MainActivity extends Activity {
     private void runPdfOcr(String id, String cb) {
         ocrCancelled = false;
         new Thread(() -> {
+            /* 1.67: قراءة الصور عمل خلفي لا يخنق الواجهة — أولوية
+               خلفية وتنازل قصير بين الصفحات، ففتح الكتب واستعمال
+               التطبيق أثناء التحويل يبقى سلسًا على هاتف ضعيف */
+            try {
+                android.os.Process.setThreadPriority(
+                    android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            } catch (Exception ignored) {}
             try {
                 File file = pdfFile(id);
                 if (!file.exists()) { callback(cb, false, "ملف الكتاب غير موجود في التطبيق"); return; }
@@ -1107,6 +1116,16 @@ public class MainActivity extends Activity {
                     File pageFile = new File(dir, String.format(Locale.ROOT, "page-%05d.txt", i));
                     if (pageFile.exists() || corr.containsKey(i))
                         continue; // مقروءة سلفًا أو مصحّحة بنص Hilal: استئناف
+                    /* تنازل للواجهة: انتظار إن فُتح كتاب للتو،
+                       ونبضة قصيرة بين الصفحات فلا تخنق القراءةُ
+                       فتحَ الكتب ولا تقليبها */
+                    while (!ocrCancelled &&
+                            System.currentTimeMillis() < ocrPauseUntil) {
+                        try { Thread.sleep(100); }
+                        catch (InterruptedException ignored) {}
+                    }
+                    try { Thread.sleep(120); }
+                    catch (InterruptedException ignored) {}
                     if (ocrCancelled) {
                         if (api != null) api.recycle();
                         callback(cb, false, "أُلغي التحويل؛ ما قُرئ محفوظ، واضغط «تحويله كتابًا منضّدًا» للاستئناف من حيث توقف");
@@ -1377,6 +1396,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void pdfOcr(String id, String cb) { runPdfOcr(id, cb); }
 
         @JavascriptInterface public void pdfOcrCancel() { ocrCancelled = true; }
+
+        /* 1.67 بعيب Hilal: فتح أي كتاب أثناء تحويل في الخلفية
+           يعلّق التطبيق — القراءة تتنازل ثوانيَ حتى يفتح الكتاب */
+        @JavascriptInterface public void pdfOcrPause(int ms) {
+            ocrPauseUntil = System.currentTimeMillis() + Math.max(0, ms);
+        }
 
         /* كم صفحة قُرئت سلفًا من هذا الكتاب (للاستئناف) */
         @JavascriptInterface public void pdfOcrState(String id, String cb) {

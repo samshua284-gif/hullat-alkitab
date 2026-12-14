@@ -3021,6 +3021,26 @@
     var meta = allBooks().filter(function (b) { return b.id === id; })[0];
     if (!meta) return;
     readerReturn = ((opts && opts.fromWriter) || currentView === 'write') ? 'write' : 'home';
+    /* 1.67 بعيب Hilal: أثناء تحويل في الخلفية (شريطه مخفي أو
+       ظاهر) فتح أي كتاب لا يفتح ويعلّق التطبيق — قراءة الصور
+       تستهلك معالج هاتفه الضعيف كله فتخنق فتح الكتاب وتصفيحه.
+       عند فتح كتاب نطلب من القراءة التنازل ثوانيَ معدودة حتى
+       يفتح الكتاب ويُصفَّح، واستجابة فورية «جارٍ فتح الكتاب…»
+       ثم الفتح بعد نبضة، والتحويل يكمل بعدها كما كان. */
+    if (typeof ocrConverting !== 'undefined' && ocrConverting) {
+      if (window.Android && Android.pdfOcrPause) Android.pdfOcrPause(6000);
+      if (meta.kind !== 'pdf') {
+        cur = { id: id, title: meta.title, html: '' };
+        $('rTitle').textContent = meta.title;
+        $('bookBody').innerHTML = '<p class="note" style="text-align:center;padding:3rem 1rem">جارٍ فتح الكتاب…</p>';
+        show('reader');
+      }
+      setTimeout(function () { openBookNow(id, meta, opts); }, 60);
+      return;
+    }
+    openBookNow(id, meta, opts);
+  }
+  function openBookNow(id, meta, opts) {
     if (meta.kind === 'pdf') { openPdfBook(meta); return; }
     withBookHtml(id, function (html) {
       /* كتاب ضخم: استجابة فورية وإشارة تحميل ثم العمل الثقيل،
