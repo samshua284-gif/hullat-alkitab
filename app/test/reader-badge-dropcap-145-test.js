@@ -76,10 +76,10 @@ function boot(mem) {
     const old = '<html><body><p class="first">فصل: عليك من العمل ما تطيق</p>' +
       '<p class="first">ينبغي للعاقل ألا يقدم</p></body></html>';
     const fixed = E.printFitHTML(old);
-    ok(fixed.indexOf('<p>فصل: عليك') >= 0,
-      'PDF كتاب منزّل قبل 1.45: نُزع الحرف المميز عن «فصل»');
-    ok(fixed.indexOf('<p class="first">ينبغي') >= 0,
-      'الحرف المميز باقٍ على فقرة متن عادية في PDF');
+    ok(fixed.includes('p.first::first-letter{font-size:inherit !important'),
+      'PDF كتاب قديم: قاعدة إلغاء الحرف المميز محقونة (1.46)');
+    ok(!fixed.includes('font-size:1.7rem'),
+      'لا حرف مميز على أي فقرة في PDF — أول حرف كغيره');
   }
 
   /* تنزيل الكتاب من البحث كما فعل Hilal */

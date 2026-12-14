@@ -1212,7 +1212,13 @@
       '#bookBody .toc li{counter-increment:tocch}' +
       '#bookBody .toc li::before{content:counter(tocch,arabic-indic) " ـ ";color:' + t.gold + ';font-weight:bold}' +
       '#bookBody .orn,#bookBody .num,#bookBody .kicker,#bookBody .cover-label{color:' + t.gold + ' !important}' +
-      '#bookBody img{max-width:100%}' + writerOverride(t);
+      '#bookBody img{max-width:100%}' +
+      /* لا حرف أول مميز في أي كتاب (1.46 بأمر Hilal): كتبه الحالية
+         المنزّلة والمدمجة فيها القاعدة مضمّنة فتُلغى في القارئ
+         بقوة، وأول حرف كغيره لونًا وحجمًا في كل الصفحات */
+      '#bookBody p.first::first-letter{font-size:inherit !important;' +
+      'color:inherit !important;font-weight:inherit !important}' +
+      writerOverride(t);
   }
   /* كتاب الكاتب في القارئ: لون صفحته وحجمها وخطها كما اختارها،
      لا يستبدلها قالب القراءة، ولا حرف أول مميز. الليلي والأبيض

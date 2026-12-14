@@ -224,7 +224,8 @@
       'h2.ch .orn{display:block;color:' + t.gold + ';font-size:.95rem;margin-top:.3rem;letter-spacing:6px}',
       'p{margin:0 0 .8rem;text-indent:1.6rem}',
       'p.first{text-indent:0}',
-      'p.first::first-letter{font-size:1.7rem;color:' + t.accent + ';font-weight:bold}',
+      /* لا حرف أول مميز في أي كتاب (1.46 بأمر Hilal): أول حرف
+         كغيره لونًا وحجمًا في كل الصفحات */
       'p.hadith{text-indent:0}',
       '.num{color:' + t.gold + ';font-weight:bold}',
       '.isnad{color:' + t.muted + ';font-size:.94em}',
@@ -392,11 +393,16 @@
      ويصغّر محتواها الأطول حتى يدخل كله في صفحتها بلا قصّ حرف أو
      صورة وبلا فيض لصفحة فارغة، كما يفعل القارئ على الشاشة. */
   function printFitHTML(html) {
-    /* كتاب منزّل قبل 1.45: عنوان «فصل:…» فقرة أولى بحرف مميز
-       كبير ملوّن — يُنزع عنه في PDF كما في القارئ */
-    html = String(html).replace(
-      /<p class="first">((?:فصل|باب|مبحث|مطلب|مسألة|تنبيه|فائدة|خاتمة|مقدمة)\s*[:：])/g,
-      '<p>$1');
+    /* كتاب قديم قبل 1.46: قاعدة الحرف الأول المميز مضمّنة في
+       نسخته فتظهر ألف «الحمد لله» ونون «نسخة ناطقة» كبيرتين
+       ملوّنتين (لقطتا Hilal) — تُلغى بقاعدة إرث قوية تُحقن عند
+       تصدير PDF لكل الكتب، فأول حرف كغيره لونًا وحجمًا */
+    var noDropCap = '<style>p.first::first-letter{font-size:inherit !important;' +
+      'color:inherit !important;font-weight:inherit !important}</style>';
+    html = String(html);
+    html = html.indexOf('</head>') >= 0
+      ? html.replace('</head>', noDropCap + '</head>')
+      : noDropCap + html;
     if (html.indexOf('writer-chapter') < 0) return html;
     var fitRules = PRINT_RULES.map(function (r) {
       return r[0].split(',').map(function (sel) {

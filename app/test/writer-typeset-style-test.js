@@ -67,10 +67,9 @@ const setStyle = (w, d, font, size, color, bg) => {
      pdf.includes('color:#0a6b2d') && pdf.includes('font-size:1rem') &&
      pdf.includes('background:#e6f7ea') && pdf.includes('font-family:sans-serif'),
      'PDF: الثانية بنمطها المستقل');
-  const baseIdx = pdf.indexOf('p.first::first-letter{font-size:1.7rem');
-  const resetIdx = pdf.indexOf('p.first::first-letter{font-size:inherit;color:inherit');
-  ok(resetIdx > baseIdx && resetIdx >= 0,
-     'PDF: لا حرف أول مميز — قاعدة الإلغاء بعد قاعدة الزخرفة');
+  ok(!pdf.includes('p.first::first-letter{font-size:1.7rem') &&
+     pdf.includes('p.first::first-letter{font-size:inherit'),
+     'PDF: لا حرف أول مميز — قاعدة الزخرفة حُذفت كليًا (1.46)');
   ok(pdf.includes('تحسين الكتابة'), 'PDF: كلمة «تحسين» كاملة كما كتبها');
 
   // التنضيد والقراءة: القسم بنمطه، والقارئ لا يستبدل لونه
@@ -95,12 +94,12 @@ const setStyle = (w, d, font, size, color, bg) => {
   ok(firstP && firstP.textContent.startsWith('تحسين'),
      'القارئ: أول فقرة تبدأ بـ«تحسين» كاملة');
 
-  // كتاب تراثي عادي: زخرفة الحرف الأول باقية له كما كانت
+  // كتاب تراثي عادي: لا حرف أول مميز فيه أيضًا (1.46 بأمر Hilal)
   const E = w.HullatEngine;
   const heritage = E.renderBookHTML(E.parseText('نص تراثي طويل يكفي فقرة أولى هنا.', { title: 'تراث' }), 'desert');
   ok(!heritage.includes('<section class="writer-chapter"') && !heritage.includes('<body class="writer">') &&
-     !heritage.includes('p.first::first-letter{font-size:inherit'),
-     'الكتب غير كتب الكاتب: لا تغيير في تنضيدها');
+     !heritage.includes('::first-letter'),
+     'الكتب التراثية: أول حرف كغيره لونًا وحجمًا');
 
   console.log(fail ? ('FAILURES: ' + fail) : 'ALL PASS');
   process.exit(fail ? 1 : 0);

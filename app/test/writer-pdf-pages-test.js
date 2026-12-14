@@ -52,8 +52,10 @@ const old = plain.replace('<body class="writer">', '<body>')
 const fixed = E.printFitHTML(old);
 ok(fixed.includes('classList.add("writer")') && fixed.includes('createElement("div")') &&
    fixed.includes('@media print{'), 'نسخة قديمة تُحقن بقواعد الطباعة وأرقام الصفحات عند التصدير');
-ok(E.printFitHTML('<html><body><p>تراثي</p></body></html>') ===
-   '<html><body><p>تراثي</p></body></html>', 'كتاب غير كاتب لا يُمسّ');
+const heritageFit = E.printFitHTML('<html><head></head><body><p class="first">تراثي</p></body></html>');
+ok(heritageFit.includes('p.first::first-letter{font-size:inherit !important') &&
+   !heritageFit.includes('printfit'),
+   'كتاب غير كاتب: إلغاء الحرف المميز وحده يُحقن (1.46) بلا سكربت ملاءمة');
 const heritage = E.printBookHTML(E.parseText('## باب\n\nنص', { title: 'ت' }), 'desert');
 ok(!heritage.includes('printfit') && heritage.includes('@media print{'),
    'التراثي بقواعد الغلاف والفهرس المنفصلين بلا سكربت ملاءمة');
