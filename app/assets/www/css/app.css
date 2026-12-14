@@ -11,7 +11,7 @@ body{font-family:'Noto Naskh Arabic','Traditional Arabic',serif;direction:rtl;ba
    الخيارات والعلامات والأزرار والعناوين، فلا يظهر شريط النسخ ولا مقابضه.
    الاستثناء الوحيد: نص الكتاب المنضّد (#bookBody) بالضغط المطوّل،
    وحقول الكتابة وورقة «نسخ نص الصفحة» (textarea) لأنها مواضع تحرير ونسخ. */
-.rbar,.nav,.hero,button,label.f,h2.sec,.theme,.sheet,.sheet *,.scrim,.toast,
+.rbar,.nav,.hero,button,label.f,h2.sec,.theme,.sheet,.sheet *,.scrim,.toast,#ocrBgBar,#ocrBgBar *,
 .grid,.book,.bookcover,.feat,.card,.searchbar,.themes,#pdfStage,#pdfBadge,#pdfHint
 {-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea,select{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
@@ -179,6 +179,11 @@ input[type=range]{width:calc(100% - 24px);margin:4px 12px;accent-color:var(--acc
 .markdel{font:inherit;font-size:14px;padding:4px 14px;border-radius:10px;cursor:pointer;
   background:none;color:#b03a2e;border:1.5px solid #b03a2e}
 /* تقدم تحويل الكتاب المصوّر */
+/* 1.65: شريط التحويل في الخلفية ظاهر فوق التبويبات وفي القارئين،
+   فيه التقدم وزرا إظهار الورقة وإلغاء التحويل */
+#ocrBgBar{position:fixed;bottom:56px;right:10px;left:10px;background:#1c1409;color:#f5d97e;border:1px solid var(--gold);border-radius:12px;padding:8px 10px;z-index:65;display:flex;align-items:center;gap:8px;font-size:13px;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+#ocrBgBar span{flex:1;line-height:1.6}
+#ocrBgBar button{background:rgba(201,162,39,.18);color:#f5d97e;border:1px solid var(--gold);border-radius:9px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
 .ocrprog{height:12px;background:rgba(201,162,39,.25);border-radius:6px;overflow:hidden;margin:14px 0 8px}
 .ocrprog i{display:block;height:12px;background:var(--gold);border-radius:6px;width:0;transition:width .3s}
 /* مراجعة كلمات OCR المشكوك فيها */

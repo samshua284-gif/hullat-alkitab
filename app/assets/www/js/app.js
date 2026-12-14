@@ -203,6 +203,9 @@
   }
   function toast(msg) {
     var t = $('toast'); t.textContent = msg; t.style.display = 'block';
+    /* لا يحجب شريط التحويل في الخلفية ولا يحجبه (1.65) */
+    var bgBar = $('ocrBgBar');
+    t.style.bottom = (bgBar && bgBar.style.display !== 'none') ? '122px' : '68px';
     clearTimeout(t._h); t._h = setTimeout(function () { t.style.display = 'none'; }, 3400);
   }
   function saveFile(name, mime, base64, share) {
@@ -1567,19 +1570,97 @@
     });
   }
 
-  /* تحويل كتاب PDF مصوّر إلى منضّد: تنبيه صادق، تقدم حقيقي، إلغاء واستئناف */
-  var ocrConverting = null; // {id,title,pages}
+  /* تحويل كتاب PDF مصوّر إلى منضّد: تنبيه صادق، تقدم حقيقي، إلغاء واستئناف.
+     1.65 بطلب Hilal: زر «إخفاء» يخفي ورقة التحويل ويتركه يعمل في
+     الخلفية أثناء استعماله التطبيق، وشريط ظاهر فيه التقدم و«إلغاء
+     التحويل» و«إظهار»، وعند الاكتمال يُضاف الكتاب المنضّد تلقائيًا
+     إلى مكتبتي مع إشعار واضح، وإن أُغلق التطبيق استُؤنف التحويل
+     عند فتحه من الصفحات المحفوظة (ocrPending). */
+  var ocrConverting = null; // {id,title,pages,cancelled,background,sheetOpen,labelText,pct}
+  function setConvLabel(conv, msg, pct) {
+    conv.labelText = msg;
+    if (typeof pct === 'number') conv.pct = pct;
+    var label = $('ocrProgLabel'), bar = $('ocrProgBar');
+    if (label && conv.sheetOpen) label.textContent = msg;
+    if (bar && conv.sheetOpen && typeof conv.pct === 'number')
+      bar.style.width = conv.pct + '%';
+    var bg = $('ocrBgLabel');
+    if (bg && conv.background && ocrConverting === conv)
+      bg.textContent = 'تحويل «' + conv.title + '» في الخلفية — ' + msg;
+  }
+  function hideOcrBgBar() { $('ocrBgBar').style.display = 'none'; }
+  function showOcrBgBar(conv) {
+    var bar = $('ocrBgBar');
+    $('ocrBgLabel').textContent = 'تحويل «' + conv.title +
+      '» في الخلفية — ' + (conv.labelText || 'تبدأ القراءة…');
+    var showBtn = $('ocrBgShow'), cancelBtn = $('ocrBgCancel');
+    showBtn.textContent = 'إظهار'; showBtn.style.display = '';
+    cancelBtn.textContent = 'إلغاء التحويل'; cancelBtn.style.display = '';
+    showBtn.onclick = function () { showConvSheet(conv); };
+    cancelBtn.onclick = function () { cancelConversion(conv); };
+    bar.style.display = 'flex';
+  }
+  /* إشعار واضح باقٍ حتى يراه: نجاح الإضافة أو خطأ في الخلفية */
+  function showOcrNotice(msg, goLibrary) {
+    var bar = $('ocrBgBar');
+    $('ocrBgLabel').textContent = msg;
+    var showBtn = $('ocrBgShow'), cancelBtn = $('ocrBgCancel');
+    if (goLibrary) {
+      showBtn.textContent = 'مكتبتي'; showBtn.style.display = '';
+      showBtn.onclick = function () {
+        hideOcrBgBar(); renderLibrary(); show('home');
+      };
+    } else showBtn.style.display = 'none';
+    cancelBtn.textContent = 'إغلاق'; cancelBtn.style.display = '';
+    cancelBtn.onclick = hideOcrBgBar;
+    bar.style.display = 'flex';
+  }
+  function cancelConversion(conv) {
+    /* 1.58: الإلغاء يعمل في القراءة والتنضيد معًا؛ قبلها كان
+       يُفحص قبل الصفحات غير المقروءة وحدها، فبعد آخر صفحة
+       أو أثناء تنضيد الكتاب كله لا يحدث شيء ويعلّق التطبيق */
+    conv.cancelled = true;
+    if (window.Android && Android.pdfOcrCancel) Android.pdfOcrCancel();
+    setConvLabel(conv, 'جارٍ إلغاء التحويل…');
+    toast('يُوقف التحويل؛ ما قُرئ محفوظ للاستئناف');
+  }
+  function showConvSheet(conv) {
+    conv.background = false; conv.sheetOpen = true;
+    hideOcrBgBar();
+    openSheet('<h3>جارٍ تحويل «' + E.esc(conv.title) + '»</h3>' +
+      '<div class="ocrprog"><i id="ocrProgBar" style="width:' +
+      (conv.pct || 0) + '%"></i></div>' +
+      '<p class="note" id="ocrProgLabel" style="padding:0">' +
+      E.esc(conv.labelText || 'تبدأ القراءة…') + '</p>' +
+      '<p class="note" style="padding:0">«إخفاء» يخفي هذه الورقة ويترك ' +
+      'التحويل يعمل في الخلفية أثناء استعمالك التطبيق، ويُضاف الكتاب ' +
+      'المنضّد تلقائيًا إلى مكتبتك عند اكتماله. ويمكنك إلغاء التحويل ' +
+      'أو إغلاق التطبيق؛ ما قُرئ محفوظ ويُستأنف من حيث توقف.</p>' +
+      '<div class="row" style="padding:0">' +
+      '<button class="btn" id="ocrHide">إخفاء</button>' +
+      '<button class="btn alt" id="ocrCancel">إلغاء التحويل</button></div>',
+      function (sheet) {
+        sheet.querySelector('#ocrHide').onclick = function () {
+          conv.background = true; conv.sheetOpen = false;
+          closeSheet(); showOcrBgBar(conv);
+          toast('يعمل التحويل في الخلفية؛ استعمل التطبيق كما تشاء');
+        };
+        sheet.querySelector('#ocrCancel').onclick = function () {
+          cancelConversion(conv);
+        };
+      });
+  }
   window.HullatOcrProgress = function (payload) {
     var data; try { data = JSON.parse(payload); } catch (e) { return; }
     if (!ocrConverting || data.id !== ocrConverting.id) return;
-    var bar = $('ocrProgBar'), label = $('ocrProgLabel');
-    if (bar && data.pages) bar.style.width = Math.round(100 * data.done / data.pages) + '%';
-    if (label) label.textContent = (data.pages && data.done >= data.pages)
+    setConvLabel(ocrConverting, (data.pages && data.done >= data.pages)
       ? 'قُرئت الصفحات كلها (' + E.toArabicDigits(data.pages) + ')، جارٍ التنضيد…'
       : 'قُرئت الصفحة ' + E.toArabicDigits(data.done) +
-        ' من ' + E.toArabicDigits(data.pages) + ' — القراءة داخل هاتفك دون اتصال';
+        ' من ' + E.toArabicDigits(data.pages) + ' — القراءة داخل هاتفك دون اتصال',
+      data.pages ? Math.round(100 * data.done / data.pages) : undefined);
   };
   function convertPdfToTypeset(meta) {
+    if (ocrConverting) { showConvSheet(ocrConverting); return; }
     var start = function (done, pages) {
       var resume = done > 0 && done < pages;
       openSheet('<h3>تحويل «' + E.esc(meta.title) + '» كتابًا منضّدًا</h3>' +
@@ -1606,51 +1687,54 @@
       start(data ? data.done : 0, data ? data.pages : (meta.pages || 0));
     })) toast('قراءة الصفحات متاحة في تطبيق الهاتف');
   }
-  function startPdfOcr(meta) {
-    var conv = { id: meta.id, title: meta.title, pages: meta.pages || 0, cancelled: false };
+  function startPdfOcr(meta, opts) {
+    opts = opts || {};
+    var conv = { id: meta.id, title: meta.title, pages: meta.pages || 0,
+      cancelled: false, background: !!opts.background, sheetOpen: false,
+      labelText: 'تبدأ القراءة…', pct: 0 };
     ocrConverting = conv;
-    openSheet('<h3>جارٍ تحويل «' + E.esc(meta.title) + '»</h3>' +
-      '<div class="ocrprog"><i id="ocrProgBar"></i></div>' +
-      '<p class="note" id="ocrProgLabel" style="padding:0">تبدأ القراءة…</p>' +
-      '<p class="note" style="padding:0">يمكنك إلغاء التحويل أو إغلاق التطبيق؛ ما قُرئ محفوظ وتستأنف لاحقًا من حيث توقف.</p>' +
-      '<div class="row" style="padding:0"><button class="btn alt" id="ocrCancel">إلغاء التحويل</button></div>',
-      function (sheet) {
-        sheet.querySelector('#ocrCancel').onclick = function () {
-          /* 1.58: الإلغاء يعمل في القراءة والتنضيد معًا؛ قبلها كان
-             يُفحص قبل الصفحات غير المقروءة وحدها، فبعد آخر صفحة
-             أو أثناء تنضيد الكتاب كله لا يحدث شيء ويعلّق التطبيق */
-          conv.cancelled = true;
-          if (window.Android && Android.pdfOcrCancel) Android.pdfOcrCancel();
-          var label = $('ocrProgLabel');
-          if (label) label.textContent = 'جارٍ إلغاء التحويل…';
-          toast('يُوقف التحويل؛ ما قُرئ محفوظ للاستئناف');
-        };
-      });
+    /* يبقى طلب التحويل محفوظًا حتى يكتمل أو يُلغى: إن أُغلق
+       التطبيق أثناءه استُؤنف عند فتحه من الصفحات المقروءة */
+    store.set('ocrPending', { id: meta.id, title: meta.title,
+      pages: meta.pages || 0 });
+    if (conv.background) {
+      showOcrBgBar(conv);
+      if (opts.resumed)
+        toast('يستأنف تحويل «' + meta.title + '» في الخلفية من حيث توقف');
+    } else showConvSheet(conv);
     var finishCancel = function () {
+      var wasSheet = conv.sheetOpen;
       if (ocrConverting === conv) ocrConverting = null;
-      closeSheet();
+      conv.sheetOpen = false; conv.background = false;
+      store.set('ocrPending', null);
+      hideOcrBgBar();
+      if (wasSheet) closeSheet();
       toast('أُلغي التحويل؛ ما قُرئ محفوظ، واضغط «تحويله كتابًا منضّدًا» للاستئناف من حيث توقف');
     };
     if (!bridgeCall('pdfOcr', [meta.id], function (ok, payload) {
       if (conv.cancelled) { finishCancel(); return; }
       if (!ok) {
+        var wasBg = conv.background, wasSheet2 = conv.sheetOpen;
         if (ocrConverting === conv) ocrConverting = null;
-        closeSheet(); toast(payload); return;
+        conv.sheetOpen = false; conv.background = false;
+        store.set('ocrPending', null);
+        if (wasSheet2) closeSheet();
+        toast(payload);
+        if (wasBg) showOcrNotice('توقف تحويل «' + meta.title + '»: ' + payload, false);
+        else hideOcrBgBar();
+        return;
       }
-      /* الورقة تبقى مفتوحة أثناء التنضيد المقسّم فلا تجميد ولا إلغاء ميت */
-      var label = $('ocrProgLabel'), bar = $('ocrProgBar');
-      if (bar) bar.style.width = '100%';
-      if (label) label.textContent = 'قُرئت الصفحات كلها، جارٍ التنضيد…';
+      /* التنضيد مقسّم نبضات متنازلة، في الورقة أو الخلفية،
+         فلا تجميد ولا إلغاء ميت */
+      setConvLabel(conv, 'قُرئت الصفحات كلها، جارٍ التنضيد…', 100);
       var parsed = parseOcrPayload(payload);
       correctOcrTextAsync(parsed.text, parsed.low,
         function () { return conv.cancelled; },
         function (doneWords, totalWords, phase) {
-          var l = $('ocrProgLabel');
-          if (!l) return;
-          l.textContent = phase === 'apply'
+          setConvLabel(conv, phase === 'apply'
             ? 'اكتملت مراجعة الكلمات، جارٍ تجميع النص المصحّح…'
             : 'جارٍ التنضيد… رُوجعت ' + E.toArabicDigits(doneWords) +
-              ' من ' + E.toArabicDigits(totalWords) + ' كلمة مشكوك فيها';
+              ' من ' + E.toArabicDigits(totalWords) + ' كلمة مشكوك فيها');
         },
         function (corrected) {
           if (!corrected || conv.cancelled) { finishCancel(); return; }
@@ -1662,10 +1746,7 @@
              للواجهة بورقة حيّة تعلن مرحلتها، والإلغاء يعمل حتى
              لحظة الإضافة للمكتبة، والنهاية مكتبتي والكتاب فيها
              لا فتحه مصفّحًا كله دفعة واحدة. */
-          var setLabel = function (msg) {
-            var l = $('ocrProgLabel');
-            if (l) l.textContent = msg;
-          };
+          var setLabel = function (msg) { setConvLabel(conv, msg); };
           var cancelled = function () { return conv.cancelled; };
           var entry = null;
           var abort = function () {
@@ -1676,9 +1757,15 @@
           cleanOcrTextAsync(corrected.text, cancelled, null, function (text) {
             if (text === null || conv.cancelled) { abort(); return; }
             if (!text) {
+              var wasBg2 = conv.background, wasSheet3 = conv.sheetOpen;
               if (ocrConverting === conv) ocrConverting = null;
-              closeSheet();
+              conv.sheetOpen = false; conv.background = false;
+              store.set('ocrPending', null);
+              if (wasSheet3) closeSheet();
               toast('لم يخرج نص صالح للتنضيد من هذا الكتاب');
+              if (wasBg2) showOcrNotice(
+                'لم يخرج نص صالح للتنضيد من «' + meta.title + '»', false);
+              else hideOcrBgBar();
               return;
             }
             setLabel('جارٍ بناء فصول الكتاب…');
@@ -1713,14 +1800,28 @@
                       setTimeout(function () {
                         if (window.Android && Android.pdfOcrDone)
                           Android.pdfOcrDone(meta.id);
+                        var wasBg3 = conv.background, wasSheet4 = conv.sheetOpen;
                         if (ocrConverting === conv) ocrConverting = null;
-                        closeSheet();
+                        conv.sheetOpen = false; conv.background = false;
+                        store.set('ocrPending', null);
+                        if (wasSheet4) closeSheet();
                         renderLibrary();
-                        show('home');
-                        toast('صار «' + meta.title + '» كتابًا منضّدًا كاملًا في مكتبتك' +
+                        var doneMsg = 'صار «' + meta.title +
+                          '» كتابًا منضّدًا كاملًا في مكتبتك' +
                           (corrected.fixed
                             ? '؛ صُحّحت ' + E.toArabicDigits(corrected.fixed) + ' كلمة معجميًا'
-                            : '') + '؛ راجعه وصحّح ما أخطأت فيه القراءة');
+                            : '') + '؛ راجعه وصحّح ما أخطأت فيه القراءة';
+                        if (wasBg3) {
+                          /* لا نسحبه من ما يفعله: إشعار واضح باقٍ
+                             والكتاب أُضيف تلقائيًا إلى مكتبتي */
+                          showOcrNotice('أُضيف «' + meta.title +
+                            '» كتابًا منضّدًا إلى مكتبتي', true);
+                          toast(doneMsg);
+                        } else {
+                          hideOcrBgBar();
+                          show('home');
+                          toast(doneMsg);
+                        }
                       }, 0);
                     }, 0);
                   }, 0);
@@ -1730,7 +1831,14 @@
             });
           });
         });
-    })) { ocrConverting = null; closeSheet(); toast('قراءة الصفحات متاحة في تطبيق الهاتف'); }
+    })) {
+      var wasSheet5 = conv.sheetOpen;
+      ocrConverting = null; conv.sheetOpen = false; conv.background = false;
+      store.set('ocrPending', null);
+      hideOcrBgBar();
+      if (wasSheet5) closeSheet();
+      toast('قراءة الصفحات متاحة في تطبيق الهاتف');
+    }
   }
   /* شارة «الحجم الطبيعي · النسبة٪»: تظهر عند تغيّر الحجم تكبيرًا أو
      تصغيرًا ثم تختفي وحدها بعد ٢٫٥ ثانية إن لم تُنقر فلا تحجب الصفحة،
@@ -3513,7 +3621,17 @@
     $('scrim').classList.add('on');
     if (bind) bind(s);
   }
-  function closeSheet() { $('sheet').classList.remove('on'); $('scrim').classList.remove('on'); }
+  function closeSheet() {
+    $('sheet').classList.remove('on'); $('scrim').classList.remove('on');
+    /* إغلاق ورقة التحويل بالخلفية أو الرجوع كزر «إخفاء»: يبقى
+       التحويل يعمل في الخلفية بشريطه الظاهر وإلغائه */
+    if (typeof ocrConverting !== 'undefined' && ocrConverting &&
+        ocrConverting.sheetOpen) {
+      ocrConverting.sheetOpen = false;
+      ocrConverting.background = true;
+      showOcrBgBar(ocrConverting);
+    }
+  }
   $('scrim').onclick = closeSheet;
 
   /* ---------- المرحلة الثانية: نص نظيف ---------- */
@@ -4009,6 +4127,20 @@
   applySettings();
   renderLibrary();
   syncSystemBars(); /* البدء في المكتبة: أشرطة النظام ظاهرة */
+  /* 1.65: تحويل أُغلق التطبيق أثناءه لا يضيع: يُستأنف في الخلفية
+     من الصفحات المحفوظة، بشريطه الظاهر وإلغائه، بعد رسم المكتبة */
+  setTimeout(function () {
+    if (ocrConverting) return;
+    var pend = store.get('ocrPending', null);
+    if (!pend || !pend.id) return;
+    var meta = null;
+    userBooks.forEach(function (b) {
+      if (b.id === pend.id && b.kind === 'pdf') meta = b;
+    });
+    if (!meta) { store.set('ocrPending', null); return; }
+    startPdfOcr({ id: meta.id, title: meta.title, pages: meta.pages || pend.pages || 0 },
+      { background: true, resumed: true });
+  }, 800);
 
   /* واجهة لمحرر الكتابة */
   window.HullatApp = {
