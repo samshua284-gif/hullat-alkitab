@@ -142,12 +142,12 @@ function lift(w, body, x, y) {
   touch(w2, body2, 'touchmove', [{ clientX: 245, clientY: 400 }]);
   lift(w2, body2, 245, 400);
   await sleep(450);
-  ok(paged2().zoom === 2 && paged2().idx === 2 && paged2().ty === 0,
-     'كاتب: قرصة ×٢ وسحب الباقي بقيا في صفحة القصيدة ظاهرة');
+  ok(paged2().fontZoom === 2 && paged2().idx === 2,
+     'كاتب: قرصة ×٢ كلمات وسحب الباقي بقيا في صفحة القصيدة ظاهرة');
   pinch(w2, body2, 100, 200); lift(w2, body2, 295, 400);
   await sleep(30);
-  ok(paged2().zoom === 4 && paged2().idx === 2,
-     'كاتب: قرصة ثانية إلى ×٤ في الصفحة نفسها');
+  ok(paged2().fontZoom === 3 && paged2().idx === 2,
+     'كاتب: قرصة ثانية إلى سقف ×٣ كلمات في الصفحة نفسها');
 
   console.log(fail ? ('FAILURES: ' + fail) : 'ALL PASS');
   process.exit(fail ? 1 : 0);

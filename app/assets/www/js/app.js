@@ -2178,8 +2178,17 @@
      الصفحة، فلا تتغير الصفحة ولا عدد الصفحات ولا موضعه،
      والتصغير يعيدها لحجمها الطبيعي فيعود التقليب الأفقي. خط
      الإعدادات العام لا يمسّه التكبير المحلي هذا. */
+  /* أساس خط الصفحة: صفحة الكاتب بحجمها المختار المضمّن في
+     قسمها، وغيرها بخط القراءة العام */
+  function pageBaseFont(page) {
+    var sec = page && page.querySelector('section.writer-chapter');
+    var m = sec && sec.getAttribute('style') &&
+      sec.getAttribute('style').match(/font-size:\s*([\d.]+)(rem|px)/);
+    if (m) return parseFloat(m[1]) * (m[2] === 'rem' ? 16 : 1);
+    return settings.font;
+  }
   function applyPageFontZoom(factor) {
-    if (typeof paged === 'undefined' || !paged || paged.writer) return 1;
+    if (typeof paged === 'undefined' || !paged) return 1;
     factor = Math.min(3, Math.max(1, factor || 1));
     paged.fontZoom = Math.round(factor * 1000) / 1000;
     var page = paged.pages[paged.idx];
@@ -2193,11 +2202,19 @@
       paged.fontZoomPage = null;
       fitPagedPage(page); /* ملاءمة الحجم الطبيعي تعود كما كانت */
     } else {
+      /* 1.72: تقليب وهي مكبّرة ينقل التكبير للصفحة الجديدة،
+         فتُنظَّف الصفحة السابقة من خطها المكبّر */
+      if (paged.fontZoomPage && paged.fontZoomPage !== page) {
+        var pf = paged.fontZoomPage.querySelector('.wpage-fit');
+        var ps = paged.fontZoomPage.querySelector('.wpage-scale');
+        if (ps) ps.style.fontSize = '';
+        if (pf) { pf.classList.remove('fontzoom'); pf.scrollTop = 0; }
+      }
       paged.fontZoomPage = page;
       if (scale) {
         scale.style.transform = '';
         scale.style.fontSize =
-          Math.round(settings.font * paged.fontZoom * 10) / 10 + 'px';
+          Math.round(pageBaseFont(page) * paged.fontZoom * 10) / 10 + 'px';
       }
       if (fit) { fit.style.transform = ''; fit.classList.add('fontzoom'); }
       $('bookBody').classList.add('fontzoom');
@@ -2241,9 +2258,10 @@
       }
       /* 1.71: قرصة المنضّد غير الكاتب تكبّر كلمات الصفحة الحالية
          وحدها داخلها بلا إعادة تصفيح (انظر applyPageFontZoom).
-         كتاب الكاتب صفحاته كما كتبها متوازنة (شعرها صفحة واحدة
-         1.58) فقرصته تبقى تكبير صفحته كالمستورد */
-      if (typeof paged !== 'undefined' && paged && !paged.writer) {
+         1.72 بسؤال Hilal: كتاب الكاتب أيضًا تكبّر كلمات صفحته
+         مالئة فراغها، وأبياتها تبقى في صفحتها الواحدة (1.58)
+         بلا تجزئة ولا إخلال بتوازنها، وما فاض يُمرَّر عموديًا */
+      if (typeof paged !== 'undefined' && paged) {
         pinch = { dist: touchDist(ev.touches),
                   fontZoom: paged.fontZoom || 1, inpage: true };
         touchStart = null;
@@ -2820,7 +2838,7 @@
     if (!page) return;
     /* 1.71: صفحة مكبّرة الكلمات لا ملاءمة تصغّرها رجوعًا؛
        كلماتها بحجمها الجديد وما فاض يُمرَّر عموديًا داخلها */
-    if (paged && !paged.writer && (paged.fontZoom || 1) > 1 &&
+    if (paged && (paged.fontZoom || 1) > 1 &&
         paged.fontZoomPage === page) {
       var sc0 = page.querySelector('.wpage-scale');
       if (sc0) sc0.style.transform = '';
@@ -2925,6 +2943,14 @@
     var cur = paged.pages[paged.idx];
     (paged.shown || []).forEach(function (p) {
       if (p === cur) return;
+      /* 1.72: مجاورة كُبّرت كلماتها أثناء سحبة تقليب ثم أُلغيت:
+         تُنظَّف فلا تظهر مكبّرة خطأً عند فتحها لاحقًا طبيعية */
+      if (p !== paged.fontZoomPage) {
+        var nf = p.querySelector('.wpage-fit');
+        var ns = p.querySelector('.wpage-scale');
+        if (ns && ns.style.fontSize) ns.style.fontSize = '';
+        if (nf) nf.classList.remove('fontzoom');
+      }
       p.classList.remove('cur'); p.classList.remove('neighbor');
       p.style.transition = 'none';
       p.style.transform = '';
@@ -2999,12 +3025,18 @@
     var finish = function () {
       if (done || seq !== pagedSettleSeq) return; done = true;
       paged.animating = false;
+      var keepFz = 1;
       if (commit && paged.neighbor) {
+        /* 1.72: التقليب وهي مكبّرة الكلمات يبقي كلمات الصفحة
+           الجديدة مكبّرة مالئة الفراغ، لا يعيدها طبيعية */
+        if ((paged.fontZoom || 1) > 1)
+          keepFz = paged.fontZoom;
         paged.idx = paged.neighbor.idx;
         resetPagedZoom();
         clearEditTarget(); /* مربع التصحيح لا ينتقل لصفحة أخرى (1.24) */
       }
       layoutPaged();
+      if (keepFz > 1) applyPageFontZoom(keepFz);
       if (commit) saveProgress();
     };
     curEl.addEventListener('transitionend', function h() {
@@ -3019,15 +3051,18 @@
        معطّلًا بشرط !editing فتجمّدت الصفحة لا يمين ولا يسار ما دام
        التصحيح مفتوحًا (لقطة Hilal). نقرة الفقرة تصححها والتمريرة
        تقلّب، وكتم النقرة بعد السحب يمنع فتح ورقة التصحيح خطأً */
-    /* 1.71: مكبّرة الكلمات: السحب تمرير عمودي داخل الصفحة
-       نفسها لا تقليب أفقي؛ التقليب عند الحجم الطبيعي كما كان */
+    /* 1.72: مكبّرة الكلمات: سحبة أفقية مقصودة تقلّب يمينًا
+       ويسارًا كالطبيعي (1.71 عطّلتها فتوقف التمرير عند Hilal)،
+       وسحبة عمودية تمرير داخل الصفحة نفسها؛ يُحسم المحور من
+       أول حركة فلا خروج بلا سحبة أفقية مقصودة */
     pagedSwipe = (paged && currentView === 'reader' &&
-      ev.touches && ev.touches.length === 1 && !paged.animating &&
-      !((paged.fontZoom || 1) > 1))
+      ev.touches && ev.touches.length === 1 && !paged.animating)
       ? { t: ev.timeStamp || Date.now(), x: ev.touches[0].clientX,
           y: ev.touches[0].clientY, dragging: false, dir: 0, dx: 0,
-          /* مكبّرة: السحب يحرّك الصفحة، وطبيعية أو مصغّرة: يقلّبها */
-          pan: paged.zoom > 1, tx: paged.tx, ty: paged.ty, overX: 0,
+          fontZoom: (paged.fontZoom || 1) > 1,
+          /* مكبّرة الصورة: السحب يحرّكها، وطبيعية أو مصغّرة: يقلّبها */
+          pan: paged.zoom > 1 && !((paged.fontZoom || 1) > 1),
+          tx: paged.tx, ty: paged.ty, overX: 0,
           pts: [{ x: ev.touches[0].clientX, t: ev.timeStamp || Date.now() }] }
       : null;
   }, { passive: true });
@@ -3062,12 +3097,36 @@
       } else if (paged.neighbor) layoutPaged();
       return;
     }
+    if (pagedSwipe.fontZoom && !pagedSwipe.dragging) {
+      /* حسم المحور: عمودية غالبة تمرير داخل الصفحة يتركه
+         المتصفح (touch-action:pan-y) فتُلغى سحبة التقليب،
+         وأفقية غالبة بوضوح سحبة تقليب مقصودة */
+      if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+        pagedSwipe = null; return;
+      }
+      if (!(Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.4))
+        return;
+      pagedSwipe.dragging = true;
+    }
     if (!pagedSwipe.dragging && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy))
       pagedSwipe.dragging = true;
     if (pagedSwipe.dragging) {
       if (ev.cancelable) ev.preventDefault();
       var dir = dx > 0 ? 1 : -1; /* يمينًا التالية ويسارًا السابقة كالمستورد */
-      if (dir !== pagedSwipe.dir) { pagedSwipe.dir = dir; showPagedNeighbor(dir); }
+      if (dir !== pagedSwipe.dir) {
+        pagedSwipe.dir = dir; showPagedNeighbor(dir);
+        /* المجاورة تنزلق مكبّرة الكلمات كالحالية فلا قفزة حجم */
+        if (pagedSwipe.fontZoom && paged.neighbor) {
+          var nfit = paged.neighbor.el.querySelector('.wpage-fit');
+          var nscale = paged.neighbor.el.querySelector('.wpage-scale');
+          if (nscale) {
+            nscale.style.transform = '';
+            nscale.style.fontSize =
+              Math.round(pageBaseFont(paged.neighbor.el) * paged.fontZoom * 10) / 10 + 'px';
+          }
+          if (nfit) { nfit.style.transform = ''; nfit.classList.add('fontzoom'); }
+        }
+      }
       pagedSwipe.dx = dx;
       dragPaged(dx, dir);
     }
@@ -3104,6 +3163,13 @@
     var commit = Math.abs(dx) > Math.abs(dy) &&
       (Math.abs(dx) >= Math.max(60, W * 0.18) ||
        (Math.abs(dx) >= 28 && Math.abs(vx) >= 0.45 && (vx > 0) === (dx > 0)));
+    /* 1.72: وهي مكبّرة لا خروج إلا بسحبة أفقية مقصودة واضحة،
+       فانحراف قطري أثناء التمرير العمودي لا يقلّبها */
+    if (sw.fontZoom)
+      commit = Math.abs(dx) > Math.abs(dy) * 1.5 &&
+        (Math.abs(dx) >= Math.max(70, W * 0.2) ||
+         (Math.abs(dx) >= 48 && Math.abs(vx) >= 0.45 &&
+          (vx > 0) === (dx > 0)));
     if (dir !== sw.dir) showPagedNeighbor(dir);
     dragPaged(dx, dir);
     settlePaged(dir, commit);

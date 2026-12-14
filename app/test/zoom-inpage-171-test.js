@@ -117,11 +117,17 @@ function swipe(w, body, dx, dy) {
      paged().idx === idx0 && paged().pages.length === pages0,
      'قرصة ثانية إلى ٢١٠٪ في الصفحة نفسها بلا صفحات أخرى');
 
-  /* سحبة أفقية وهي مكبّرة لا تقلّب، وعمودية للتمرير داخلها */
+  /* 1.72: سحبة أفقية مقصودة وهي مكبّرة تقلّب كالطبيعي
+     والكلمات تبقى مكبّرة، وعمودية للتمرير داخلها */
   swipe(w, body, 170, 0);
   await sleep(450);
+  ok(paged().idx === idx0 + 1 && paged().fontZoom === 2.1 &&
+     scaleEl().style.fontSize === '42px',
+     'سحبة أفقية مكبّرة قلّبت للتالية وكلماتها مكبّرة');
+  swipe(w, body, -170, 0);
+  await sleep(450);
   ok(paged().idx === idx0 && paged().fontZoom === 2.1,
-     'سحبة أفقية مكبّرة لم تخرجه لصفحة أخرى');
+     'سحبة يسارًا مكبّرة رجعت للسابقة مكبّرة');
   swipe(w, body, 0, -220);
   await sleep(100);
   ok(paged().idx === idx0 && paged().pages.length === pages0,

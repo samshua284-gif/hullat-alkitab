@@ -79,8 +79,8 @@ function bootWriter() {
   clock += 60;
   touch(w, body, 'touchend', [{ clientX: 295, clientY: 400 }], [{ clientX: 95, clientY: 400 }]);
   await sleep(30);
-  ok(paged().zoom === 2 && paged().idx === 2,
-     'قرصة كبّرت الصفحة القصيرة ×٢ وبقيت صفحتها: ' + paged().zoom);
+  ok(paged().fontZoom === 2 && paged().idx === 2,
+     'قرصة كبّرت كلمات الصفحة القصيرة ×٢ وبقيت صفحتها: ' + paged().fontZoom);
   ok(paged().ty === 0,
      'الكتابة لم تطر: لا إزاحة عمودية والمحتوى المكبّر داخل الشاشة، ty=' + paged().ty);
 
@@ -90,9 +90,8 @@ function bootWriter() {
   clock += 60;
   touch(w, body, 'touchend', [], [{ clientX: 245, clientY: 300 }]);
   await sleep(420);
-  ok(paged().idx === 2 && paged().tx < 0 && paged().ty === 0,
-     'سحب الإصبع الباقي حرّك المكبّرة داخل صفحتها بلا تقليب: ' +
-     paged().tx + ',' + paged().ty);
+  ok(paged().idx === 2 && paged().fontZoom === 2,
+     'سحب الإصبع الباقي لم يقلّب وبقيت الكلمات مكبّرة في صفحتها');
 
   /* سحب عنيف لأسفل وهي مكبّرة: المحتوى لا يخرج من الشاشة */
   clock += 1000;
@@ -118,8 +117,8 @@ function bootWriter() {
   clock += 60;
   touch(w, body, 'touchend', [], [{ clientX: 120, clientY: 400 }]);
   await sleep(500);
-  ok(paged().idx === 2 && paged().zoom === 2,
-     'قرصة أثناء سحبة تقليب كبّرت وبقيت الصفحة نفسها: idx=' + paged().idx);
+  ok(paged().idx === 2 && paged().fontZoom === 2,
+     'قرصة أثناء سحبة تقليب كبّرت الكلمات وبقيت الصفحة نفسها: idx=' + paged().idx);
 
   /* عند الحافة سحبة مقصودة أبعد تقلّب كما كان */
   clock += 1000;
@@ -129,8 +128,8 @@ function bootWriter() {
   clock += 60;
   touch(w, body, 'touchend', [], [{ clientX: -600, clientY: 400 }]);
   await sleep(500);
-  ok(paged().idx === 1 && paged().zoom === 1,
-     'عند حافة المكبّرة سحبة مقصودة أبعد قلّبت للسابقة بحجمها الطبيعي');
+  ok(paged().idx === 1 && paged().fontZoom === 2,
+     'سحبة أفقية مقصودة وهي مكبّرة قلّبت للسابقة وكلماتها مكبّرة (1.72)');
 
   /* ---- كتاب منضّد غير كاتب: قرصة أثناء سحبة لا تقلّب ---- */
   const w2 = bootWriter(), d2 = w2.document;

@@ -123,46 +123,40 @@ const dim = (el, prop, v) =>
   w.HullatApp.gotoPaged(3);
   ok(paged().idx === 3 && paged().zoom === 1, 'على الصفحة الثانية بحجمها الطبيعي');
 
-  // قرصة التكبير تعمل على الصفحة نفسها حتى ٤×
+  // 1.72: قرصة الكاتب تكبّر كلمات صفحته مالئة فراغها حتى ٣×
   await pinch(w, body, 100, 200);
-  ok(paged().zoom === 2 && fit.style.transform.includes('scale(2)'),
-     'قرصة ضاعفت الصفحة: ' + fit.style.transform);
+  ok(paged().fontZoom === 2 && wrap.style.fontSize === '56px' &&
+     fit.classList.contains('fontzoom'),
+     'قرصة ضاعفت كلمات الصفحة من حجمها المختار: ' + wrap.style.fontSize);
   ok(d.getElementById('pagedZoomReset').style.display === 'block',
      'زر «الحجم الطبيعي» ظاهر وهي مكبّرة');
   await pinch(w, body, 100, 400);
-  ok(paged().zoom === 4, 'التكبير يبلغ ٤× ولا يتجاوزها: ' + paged().zoom);
+  ok(paged().fontZoom === 3, 'تكبير الكلمات يبلغ ٣× ولا يتجاوزها: ' + paged().fontZoom);
   await pinch(w, body, 100, 900);
-  ok(paged().zoom === 4, 'قرصة أوسع لا تتجاوز ٤×');
+  ok(paged().fontZoom === 3, 'قرصة أوسع لا تتجاوز ٣×');
 
-  // سحب وهي مكبّرة يحرّكها ولا يقلّب (1.68: من موضع تثبيت القرصة)
-  const tx0 = paged().tx, ty0 = paged().ty;
-  await swipe(w, body, -100, -60);
-  ok(paged().idx === 3 && paged().tx === tx0 - 100 && paged().ty === ty0 - 60,
-     'سحب وهي مكبّرة حرّك الصفحة وبقي عليها: ' + paged().tx + ',' + paged().ty);
-  // عند طرفها تمريرة أبعد تقلّب
-  await swipe(w, body, -900, 0);
-  ok(paged().idx === 2 && paged().zoom === 1,
-     'عند الطرف تمريرة أبعد يسارًا قلّبت للسابقة بحجمها الطبيعي');
-
-  // تصغير دون الطبيعي بالقرصة
-  w.HullatApp.gotoPaged(3);
-  await pinch(w, body, 200, 100);
-  ok(Math.abs(paged().zoom - 0.5) < 1e-9 || paged().zoom === 0.7,
-     'قرصة صغّرت الصفحة دون الطبيعي: ' + paged().zoom);
-  ok(paged().zoom === 0.7, 'التصغير يقف عند ٧٠٪');
-  // وهي مصغّرة التمرير يقلّب كالطبيعي
+  // سحبة أفقية مقصودة وهي مكبّرة تقلّب وكلماتها مكبّرة (1.72)
+  await swipe(w, body, -140, 0);
+  ok(paged().idx === 2 && paged().fontZoom === 3,
+     'يسارًا مكبّرة قلّبت للسابقة وكلماتها مكبّرة');
   await swipe(w, body, 140, 0);
-  ok(paged().idx === 0 && paged().zoom === 1,
-     'وهي مصغّرة تمريرة يمينًا قلّبت ولفّت للغلاف');
+  ok(paged().idx === 3 && paged().fontZoom === 3,
+     'يمينًا مكبّرة رجعت للتالية وكلماتها مكبّرة');
+
+  // تصغير بالقرصة يعيدها لحجمها المختار ولا ينزل عنه
+  await pinch(w, body, 300, 100);
+  ok(paged().fontZoom === 1 && wrap.style.fontSize === '',
+     'قرصة تصغير أعادت كلماتها لحجمها المختار');
+  await pinch(w, body, 200, 100);
+  ok(paged().fontZoom === 1, 'التصغير يقف عند الحجم المختار لا دونه');
 
   // زر الحجم الطبيعي يعيدها
-  w.HullatApp.gotoPaged(3);
   await pinch(w, body, 100, 250);
-  ok(paged().zoom === 2.5, 'كبّرت إلى ٢٥٠٪');
+  ok(paged().fontZoom === 2.5, 'كبّرت الكلمات إلى ٢٥٠٪');
   d.getElementById('pagedZoomReset').click();
-  ok(paged().zoom === 1 && fit.style.transform === '' &&
+  ok(paged().fontZoom === 1 && wrap.style.fontSize === '' &&
      d.getElementById('pagedZoomReset').style.display === 'none',
-     'زر «الحجم الطبيعي» أعاد الصفحة واختفى');
+     'زر «الحجم الطبيعي» أعاد الكلمات واختفى');
 
   // تقليب الحجم الطبيعي باقٍ، ونقرة إخفاء الأشرطة باقية
   await swipe(w, body, -140, 0);

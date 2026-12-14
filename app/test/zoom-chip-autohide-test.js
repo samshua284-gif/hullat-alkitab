@@ -81,31 +81,29 @@ const drag = async (w, stage, dx, dy) => {
   ok(chip.style.display === 'none', 'نمط الصفحات: لا شارة عند الحجم الطبيعي');
 
   await pinch(w, body, 100, 173); /* كاللقطة: ١٧٣٪ */
-  ok(Math.abs(paged().zoom - 1.73) < 0.01 && chip.style.display === 'block' &&
+  ok(Math.abs(paged().fontZoom - 1.73) < 0.01 && chip.style.display === 'block' &&
      chip.textContent.includes('١٧٣'),
      'نمط الصفحات: الشارة ظهرت عند التكبير ١٧٣٪: ' + chip.textContent);
   await sleep(1000);
   ok(chip.style.display === 'block', 'نمط الصفحات: الشارة باقية بعد ثانية');
   await sleep(1800);
-  ok(chip.style.display === 'none' && Math.abs(paged().zoom - 1.73) < 0.01,
+  ok(chip.style.display === 'none' && Math.abs(paged().fontZoom - 1.73) < 0.01,
      'نمط الصفحات: الشارة اختفت وحدها بعد نحو ٢٫٥ ثانية والتكبير باقٍ');
 
   await drag(w, body, -60, -40);
   ok(chip.style.display === 'none', 'نمط الصفحات: السحب وحده لا يعيد الشارة');
 
   await pinch(w, body, 100, 120);
-  ok(chip.style.display === 'block' && paged().zoom > 1.73,
+  ok(chip.style.display === 'block' && paged().fontZoom > 1.73,
      'نمط الصفحات: الشارة عادت عند تغيير الحجم من جديد: ' + chip.textContent);
   chip.click();
-  ok(paged().zoom === 1 && chip.style.display === 'none',
+  ok(paged().fontZoom === 1 && chip.style.display === 'none',
      'نمط الصفحات: نقرة الشارة قبل اختفائها أعادت الحجم الطبيعي وأخفتها');
 
+  /* 1.72: تكبير الكلمات لا يصغّر دون حجم الصفحة المختار */
   await pinch(w, body, 200, 160);
-  ok(paged().zoom === 0.8 && chip.style.display === 'block',
-     'نمط الصفحات: الشارة ظهرت عند التصغير أيضًا: ' + chip.textContent);
-  await sleep(2800);
-  ok(chip.style.display === 'none' && paged().zoom === 0.8,
-     'نمط الصفحات: شارة التصغير اختفت وحدها وبقي التصغير');
+  ok(paged().fontZoom === 1 && chip.style.display === 'none',
+     'نمط الصفحات: قرصة تصغير من الطبيعي بقيت طبيعية بلا شارة');
 
   /* قارئ المستورد PDF */
   const w2 = boot(true), d2 = w2.document;

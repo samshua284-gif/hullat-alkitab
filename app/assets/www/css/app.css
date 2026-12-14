@@ -233,6 +233,18 @@ button:disabled{opacity:.45}
    داخل الصفحة نفسها، بلا إعادة تصفيح ولا خروج لصفحة أخرى */
 #bookBody.paged.fontzoom{touch-action:pan-y}
 #bookBody.paged .wpage-fit.fontzoom{overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+/* 1.72: كتاب الكاتب مكبّر الكلمات: قسم صفحته يأخذ خط الغلاف
+   المكبّر (1em) بدل حجمه المضمّن، فتكبر فقراته وأبياته وتعليق
+   صورته معًا مالئة الفراغ، وأبياته في صفحتها بلا تجزئة؛ عنوان
+   صفحته واسم كتابه بحجمهما المستقل المختار لا يمسّان */
+#bookBody.paged .wpage-fit.fontzoom section.writer-chapter{font-size:1em !important}
+#bookBody.paged .wpage-fit.fontzoom h2.ch{font-size:1.5em}
+#bookBody.paged .wpage-fit.fontzoom .cover h1{font-size:2.1em}
+#bookBody.paged .wpage-fit.fontzoom .cover .author{font-size:1.25em}
+#bookBody.paged .wpage-fit.fontzoom .cover .kicker{font-size:1.05em}
+#bookBody.paged .wpage-fit.fontzoom .cover .cover-label{font-size:1.4em}
+#bookBody.paged .wpage-fit.fontzoom .toc h2{font-size:1.5em}
+#bookBody.paged .wpage-fit.fontzoom .toc ol{font-size:1.05em}
 #bookBody.paged .cover{min-height:calc(100% - 2rem)}
 /* دائرة بيضاء صغيرة حول رقم الصفحة بأمر Hilal (1.51) */
 #bookBody.paged .wpage-num{flex:none;margin-top:auto;align-self:center;width:1.9em;height:1.9em;line-height:1.9em;border-radius:50%;background:#ffffff;border:1px solid var(--gold);color:#3d2a17;text-align:center;font-size:.95em;position:relative;z-index:3;-webkit-user-select:none;user-select:none}
