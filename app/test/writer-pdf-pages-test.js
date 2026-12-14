@@ -32,8 +32,8 @@ ok(!html.includes('@bottom-center'), 'لا رقم نظام يعدّ الغلاف
 ok(html.includes('@media print{'), 'قواعد طباعة خاصة موجودة');
 ok(/\.cover\{page-break-after:always/.test(html) && /\.toc\{page-break-after:always/.test(html),
    'الغلاف صفحة والفهرس صفحة منفصلة');
-ok(html.includes('body.writer section.writer-chapter') && html.includes('height:171mm;overflow:hidden'),
-   'كل صفحة كاتب بارتفاع منطقة طباعة A5 بلا فيض لصفحة فارغة');
+ok(html.includes('body.writer section.writer-chapter') && html.includes('min-height:171mm;overflow:visible'),
+   'كل صفحة كاتب بمنطقة طباعة A5 وتطول بمحتواها بلا قصّ (1.51)');
 ok(html.includes('body.writer section.writer-chapter:last-of-type') &&
    html.includes('page-break-after:auto'), 'آخر صفحة بلا كسر بعدها فلا صفحة فارغة أخيرة');
 ok(/body\.writer h2\.ch\{page-break-before:auto/.test(html),

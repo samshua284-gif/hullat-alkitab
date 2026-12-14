@@ -42,9 +42,9 @@ const book = { writer: true, title: 'مهجرا', author: 'هلال الدرعي
 const html = E.printBookHTML(book, 'desert');
 ok(page1.every(v => html.includes(v)) && page2.every(v => html.includes(v)),
    'أبيات الصفحتين كلها في HTML بآخر بيت في الأخيرة');
-ok(html.includes('@media screen{html.printfit.screenfit') &&
-   html.includes('{height:auto;overflow:visible}'),
-   'قاعدة شاشة: لا ارتفاع ثابت ولا قصّ في عارض HTML');
+ok(html.includes('@media screen{/*hullat151*/body.writer .cover') &&
+   html.includes('{height:auto !important;overflow:visible !important}'),
+   'قاعدة شاشة بلا سكربت (1.51): لا ارتفاع ثابت ولا قصّ في عارض HTML');
 ok(html.includes('window.innerWidth<200') &&
    html.includes('addEventListener("beforeprint",function(){fit(true);})') &&
    html.includes('document.body.style.width="116mm"'),

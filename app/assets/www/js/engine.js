@@ -182,8 +182,14 @@
     ['.toc + h2.ch', 'page-break-before:auto;break-before:auto'],
     ['h2.ch', 'margin-top:0'],
     ['img', 'max-width:100%'],
+    /* 1.51: min-height لا height وoverflow ظاهر — عارض HTML على
+       هاتف Hilal قد يصفح بقواعد الطباعة ولا يشغّل سكربت الملاءمة
+       أصلًا، فالارتفاع الثابت مع القصّ كان يخفي نصف الصفحة
+       الأخيرة. الآن الصفحة تطول بمحتواها كله حتى بلا سكربت،
+       وسكربت حفظ PDF وحده يفرض ١٧١مم وقصًّا مؤقتًا inline
+       بأولوية قصوى أثناء قياسه وتصغيره ثم يرفعهما. */
     ['body.writer .cover,body.writer .toc,body.writer section.writer-chapter',
-      'height:171mm;overflow:hidden;position:relative;box-sizing:border-box;' +
+      'min-height:171mm;overflow:visible;position:relative;box-sizing:border-box;' +
       'page-break-after:always;break-after:page'],
     ['body.writer section.writer-chapter:last-of-type',
       'page-break-after:auto;break-after:auto'],
@@ -201,9 +207,12 @@
     ['body.writer .verse', 'line-height:1.9'],
     ['body.writer .end', 'margin-top:.5rem;font-size:.85rem'],
     ['body.writer h2.ch .orn', 'font-size:.75rem;margin-top:0;line-height:1.3'],
+    /* دائرة بيضاء صغيرة حول رقم الصفحة بأمر Hilal (1.51) */
     ['body.writer .pnum',
       'display:block;position:absolute;bottom:3mm;left:0;right:0;' +
-      'text-align:center;font-size:11pt;opacity:.6;z-index:2']
+      'margin:0 auto;width:1.9em;height:1.9em;line-height:1.9em;' +
+      'border-radius:50%;background:#ffffff;border:1px solid #c9a227;' +
+      'color:#3d2a17;text-align:center;font-size:11pt;z-index:2']
   ];
   function printCSS() {
     return '@media print{\n' + PRINT_RULES.map(function (r) {
@@ -408,9 +417,12 @@
       ? html.replace('</head>', noDropCap + '</head>')
       : noDropCap + html;
     if (html.indexOf('writer-chapter') < 0) return html;
-    /* نسخة سبق حقنها (HTML محفوظ أعيد تصديره): لا حقن مكرر */
-    if (html.indexOf('data-printfit') >= 0 || html.indexOf('class="pfit"') >= 0)
-      return html;
+    /* نسخة سبق حقنها بإصلاح 1.51 (HTML محفوظ أعيد تصديره): لا
+       حقن مكرر. أما حقن ما قبل 1.51 فلا يمنع: إصلاح الشاشة فيه
+       كان معلّقًا بسكربت يضيف أصنافًا، فعارض لا يشغّل سكربت
+       بقي يقصّ الصفحة الأخيرة (شكوى Hilal بعد 1.49) — يُحقن
+       الجديد فوقه فيغلبه. */
+    if (html.indexOf('hullat151') >= 0) return html;
     var fitRules = PRINT_RULES.map(function (r) {
       return r[0].split(',').map(function (sel) {
         return 'html.printfit ' + sel.trim();
@@ -428,12 +440,19 @@
          (لقطة Hilal). على الشاشة لا قصّ أبدًا: الصفحة تطول
          بمحتواها كله ورقمها تحتها، والهندسة الثابتة للطباعة
          وحدها حيث عرضها الحقيقي ١١٦مم. */
-      '\n@media screen{html.printfit.screenfit body.writer .cover,' +
-      'html.printfit.screenfit body.writer .toc,' +
-      'html.printfit.screenfit body.writer section.writer-chapter' +
-      '{height:auto;overflow:visible}' +
-      'html.printfit.screenfit body.writer .pnum' +
-      '{position:static;margin-top:.6rem}}';
+      /* 1.51: قواعد الشاشة بلا صنف ولا سكربت أصلًا وبأولوية
+         قصوى — HTML المحفوظ كامل في أي عارض ولو عطّل السكربت:
+         لا ارتفاع ثابت ولا قصّ، الصفحة تطول بمحتواها، ورقمها
+         تحتها في دائرة بيضاء صغيرة. سكربت حفظ PDF وحده يتجاوزها
+         inline بأولوية قصوى أثناء قياسه. */
+      '\n@media screen{/*hullat151*/body.writer .cover,' +
+      'body.writer .toc,body.writer section.writer-chapter' +
+      '{height:auto !important;overflow:visible !important}' +
+      'body.writer section.writer-chapter{min-height:0 !important}' +
+      'body.writer .pnum{display:block;position:static;' +
+      'margin:.6rem auto 0;width:1.9em;height:1.9em;line-height:1.9em;' +
+      'border-radius:50%;background:#ffffff;border:1px solid #c9a227;' +
+      'color:#3d2a17;text-align:center;font-size:11pt}}';
     /* كتاب منضّد قبل 1.30: متن صفحاته بلون قسمها صراحة في PDF،
        وتعليق الصورة كان بلون بني مضمّن فيغلبه الإرث القوي */
     var bodyRules = '\nsection.writer-chapter p,section.writer-chapter .verse,' +
@@ -474,14 +493,21 @@
       'if(!(nd.classList&&nd.classList.contains("pnum")))wrap.appendChild(nd);});' +
       'el.insertBefore(wrap,el.firstChild);}return wrap;}' +
       'function fit(pm){var printMode=pm===true||window.innerWidth<200;' +
-      'document.documentElement.classList.add("printfit");' +
+      /* printfit للطباعة وحدها (1.51): على الشاشة لا هندسة طباعة
+         أصلًا، وقواعد الشاشة الكاملة تعمل بلا هذا السكربت */
+      'document.documentElement.classList.toggle("printfit",printMode);' +
       'document.documentElement.classList.toggle("screenfit",!printMode);' +
       'if(!printMode){document.querySelectorAll(".cover,.toc,section.writer-chapter")' +
       '.forEach(function(el){var wrap=ensureWrap(el);wrap.style.transform="";' +
+      'el.style.removeProperty("height");el.style.removeProperty("overflow");' +
       'wrap.querySelectorAll("img").forEach(function(im){im.style.maxHeight="";});' +
       'el.setAttribute("data-printfit","1");});return;}' +
       'var bw=document.body.style.width;document.body.style.width="116mm";' +
       'document.querySelectorAll(".cover,.toc,section.writer-chapter").forEach(function(el){' +
+      /* فرض ارتفاع الطباعة وقصّها مؤقتًا inline بأولوية قصوى
+         للقياس والتصغير في PDF وحده (1.51) */
+      'el.style.setProperty("height","171mm","important");' +
+      'el.style.setProperty("overflow","hidden","important");' +
       'var wrap=ensureWrap(el);' +
       'wrap.querySelectorAll("img").forEach(function(im){im.style.maxHeight="38mm";' +
       'if(!im.complete)im.addEventListener("load",function(){fit(pm);});});' +

@@ -356,6 +356,9 @@
       });
       doc.querySelectorAll('[data-printfit]').forEach(function (el) {
         el.removeAttribute('data-printfit');
+        /* هندسة طباعة مؤقتة inline من سكربت الحفظ (1.51) لا تبقى */
+        el.style.removeProperty('height');
+        el.style.removeProperty('overflow');
       });
       var t = (doc.title || '').trim() || title;
       var html = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
@@ -1280,7 +1283,8 @@
         '#bookBody section.writer-chapter h2.ch{color:' + t.accent + ' !important}' +
         '#bookBody section.writer-chapter .end,#bookBody section.writer-chapter .orn' +
         '{color:' + t.gold + ' !important}' +
-        '#bookBody .wpage-num{color:' + t.muted + ' !important}' +
+        /* الرقم في دائرته البيضاء (1.51) يبقى داكنًا مقروءًا ليلًا */
+        '#bookBody .wpage-num{color:#3d2a17 !important;background:#ffffff !important}' +
         '#bookBody .toc a.toc-ptitle{color:' + t.accent + ' !important}';
       /* الوضع الليلي على الغلاف (1.33 تصحيح فهم 1.32، و1.34):
          كلمة «العنوان» باللون الأبيض، واسم الكاتب وعنوان الكتاب
